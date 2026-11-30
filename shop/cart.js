@@ -7,6 +7,8 @@
 import { cleanOrder } from "./order.js";
 
 export const EU = ["Austria", "Belgium", "Bulgaria", "Croatia", "Cyprus", "Czechia", "Denmark", "Estonia", "Finland", "France", "Germany", "Greece", "Hungary", "Ireland", "Italy", "Latvia", "Lithuania", "Luxembourg", "Malta", "Netherlands", "Poland", "Portugal", "Romania", "Slovakia", "Slovenia", "Spain", "Sweden"];
+/** where we ship: the EU, and Norway (which has its own shipping fee) */
+export const SHIP_TO = [...EU, "Norway"].sort((a, b) => a.localeCompare(b));
 const KEY = "pm-cart", MAX_QTY = 10;
 
 const el = (tag, props = {}, ...kids) => {
@@ -24,13 +26,13 @@ const el = (tag, props = {}, ...kids) => {
 const svg = (d, w = 26) => { const n = document.createElementNS("http://www.w3.org/2000/svg", "svg"); n.setAttribute("viewBox", "0 0 24 24"); n.setAttribute("width", w); n.setAttribute("height", w); n.setAttribute("aria-hidden", "true"); n.innerHTML = d; return n; };
 const BASKET = '<path d="M3.2 8.6h17.6l-1.7 9.2a2 2 0 0 1-2 1.7H6.9a2 2 0 0 1-2-1.7Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 8.6 10.6 3.8M16 8.6 13.4 3.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M9 12.4v3.4M12 12.4v3.4M15 12.4v3.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>';
 
-export function createCart({ products, fmt, sfx, apiBase, getStock, getShipping, getPayments, onRefresh }) {
+export function createCart({ products, fmt, sfx, apiBase, getStock, getShipping, getPayments, onRefresh }) {   // getShipping(country) -> the one fee of an order going there
   const onSizes = (p) => (p.sizes || []).filter((x) => x.on !== false), onColors = (p) => (p.colors || []).filter((x) => x.on !== false);
   const prodOf = (id) => products.find((p) => p.id === id);
   const stockOf = (p, s, c) => (p.track ? Number(getStock()[`${p.id}|${s || "x"}|${c || "x"}`]) || 0 : Infinity);
   const maxQty = (l) => { const p = prodOf(l.p); return p ? Math.min(MAX_QTY, stockOf(p, l.s, l.c)) : 0; };
 
-  let lines = [], view = "cart", isOpen = false, busy = false, doneMsg = "";
+  let lines = [], view = "cart", isOpen = false, busy = false, doneMsg = "", country = "Denmark";      // (the country picked at checkout decides the shipping fee)
   try { const raw = JSON.parse(localStorage.getItem(KEY) || "[]"); if (Array.isArray(raw)) lines = raw.filter((l) => l && typeof l.p === "string").map((l) => ({ p: l.p, s: l.s || "", c: l.c || "", q: Math.round(Number(l.q)) || 1 })); } catch { /* no storage */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(lines)); } catch { /* no storage */ } };
   /** drop what is no longer for sale, and cut quantities down to what is left */
@@ -45,7 +47,7 @@ export function createCart({ products, fmt, sfx, apiBase, getStock, getShipping,
   }
 
   const subtotal = () => lines.reduce((t, l) => t + prodOf(l.p).price * l.q, 0);
-  const shipping = () => (lines.length ? Math.max(0, Math.round(Number(getShipping()) || 0)) : 0);
+  const shipping = () => (lines.length ? Math.max(0, Math.round(Number(getShipping(country)) || 0)) : 0);
   const total = () => subtotal() + shipping();
   const count = () => lines.reduce((t, l) => t + l.q, 0);
   const shipText = () => (shipping() > 0 ? fmt(shipping()) : "Free");
@@ -93,9 +95,9 @@ export function createCart({ products, fmt, sfx, apiBase, getStock, getShipping,
       el("ul", { class: "cart-lines" }, rows),
       el("dl", { class: "cart-sum" },
         el("dt", {}, "Subtotal"), el("dd", {}, fmt(subtotal())),
-        el("dt", {}, "Shipping", el("small", {}, "one fee for the whole order")), el("dd", {}, shipText()),
+        el("dt", {}, "Shipping", el("small", {}, (country === "Norway" ? "to Norway · " : "") + "one fee for the whole order")), el("dd", {}, shipText()),
         el("dt", { class: "tot" }, "Total"), el("dd", { class: "tot" }, fmt(total()))),
-      el("p", { class: "cart-eu" }, "We ship within the EU."),
+      el("p", { class: "cart-eu" }, `We ship within the EU, and to Norway (${fmt(getShipping("Norway"))} shipping there).`),
       noteEl,
       el("button", { class: "gbtn go", type: "button", onclick: () => { sfx("tock"); view = "checkout"; render(); } }, `Checkout · ${fmt(total())}`),
     ];
@@ -106,9 +108,13 @@ export function createCart({ products, fmt, sfx, apiBase, getStock, getShipping,
   function checkoutView() {
     noteEl = el("p", { class: "pp-note", role: "status" });
     const f = (label, props) => el("label", {}, label, el("input", props));
-    const sel = el("select", { name: "country", autocomplete: "country-name", "aria-label": "Country" }, EU.map((c) => el("option", { value: c, selected: c === "Denmark" }, c)));
+    const sel = el("select", { name: "country", autocomplete: "country-name", "aria-label": "Country", onchange: () => { country = sel.value; sfx("tink"); refreshTotals(); } }, SHIP_TO.map((c) => el("option", { value: c, selected: c === country }, c)));
     const pay = getPayments();
     const submit = el("button", { class: "gbtn go", type: "submit" }, `${pay ? "Pay" : "Send order request"} · ${fmt(total())}`);
+    const shipDd = el("dd", {}, shipText()), totDd = el("dd", { class: "tot" }, fmt(total()));
+    const shipNote = () => `${shipping() > 0 ? `A shipping fee of ${fmt(shipping())}${country === "Norway" ? " (to Norway)" : ""} is added once to your whole order, however many items it has.` : "Shipping is free on this order."} We ship within the EU and to Norway.`;
+    const notice = el("p", { class: "cart-ship" }, shipNote());
+    function refreshTotals() { shipDd.textContent = shipText(); totDd.textContent = fmt(total()); notice.textContent = shipNote(); submit.textContent = `${pay ? "Pay" : "Send order request"} · ${fmt(total())}`; }
     const form = el("form", { class: "pp-form", novalidate: true, onsubmit: async (e) => {
       e.preventDefault(); if (sending) return;
       const v = Object.fromEntries(new FormData(form).entries());
@@ -133,15 +139,15 @@ export function createCart({ products, fmt, sfx, apiBase, getStock, getShipping,
       f("Phone number", { name: "phone", type: "tel", maxLength: 20, autocomplete: "tel", placeholder: "+45 12 34 56 78" }),
       f("Street and number", { name: "street", type: "text", maxLength: 80, autocomplete: "address-line1", placeholder: "Street 12, 2. th" }),
       el("div", { class: "row" }, f("Postcode", { name: "zip", type: "text", maxLength: 10, autocomplete: "postal-code", placeholder: "2100" }), f("City", { name: "city", type: "text", maxLength: 50, autocomplete: "address-level2", placeholder: "København" })),
-      el("label", {}, "Country (EU only)", sel),
+      el("label", {}, "Country (EU or Norway)", sel),
       noteEl, submit);
     return [
       el("button", { class: "cart-back", type: "button", onclick: () => { if (busy) return; sfx("tink"); view = "cart"; render(); } }, el("span", { "aria-hidden": "true" }, "‹ "), "Cart"),
       el("dl", { class: "cart-sum compact" },
         el("dt", {}, `${count()} ${count() === 1 ? "item" : "items"}`), el("dd", {}, fmt(subtotal())),
-        el("dt", {}, "Shipping"), el("dd", {}, shipText()),
-        el("dt", { class: "tot" }, "Total"), el("dd", { class: "tot" }, fmt(total()))),
-      el("p", { class: "cart-ship" }, shipping() > 0 ? `A shipping fee of ${fmt(shipping())} is added once to your whole order, however many items it has.` : "Shipping is free on this order.", " We only ship within the EU."),
+        el("dt", {}, "Shipping"), shipDd,
+        el("dt", { class: "tot" }, "Total"), totDd),
+      notice,
       form,
     ];
   }

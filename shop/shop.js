@@ -4,7 +4,7 @@
 //  - click a shirt: the others disappear, the shirt glides to the top of the screen and the product page zooms out into view
 //  - the product page: colour and size, its photos (tap one for the full size), then delivery details (see order.js)
 //  - the products come from the admin (Worker /api/shop: on/off, sizes, colours, stock); without them the built-in tee is shown
-import { createCart } from "./cart.js?v=1";
+import { createCart } from "./cart.js?v=2";
 import { API_BASE } from "../api.js";
 import { take } from "../early.js";
 import { sfx } from "../sounds.js";
@@ -22,14 +22,14 @@ async function loadShop() {
   try {
     const early = take("shop");                                 // the request that was started in the page head, if there is one
     const j = await Promise.race([early || fetch(API_BASE + "/api/shop", { cache: "no-store" }).then((r) => r.json()), new Promise((_, no) => setTimeout(no, 2500))]);
-    const ship = Number.isFinite(Number(j.shipping)) ? Number(j.shipping) : 50;          // one shipping fee for the whole order (the admin sets it; 50 DKK until then)
-    if (Array.isArray(j.shop)) return { list: j.shop, stock: j.stock || {}, payments: !!j.payments, shipping: ship };
-    if (j && "payments" in j) return { list: DEFAULT_SHOP, stock: {}, payments: !!j.payments, shipping: ship };
+    const ship = Number.isFinite(Number(j.shipping)) ? Number(j.shipping) : 50, shipNo = Number.isFinite(Number(j.shippingNorway)) ? Number(j.shippingNorway) : 150;          // one shipping fee for the whole order (the admin sets it; 50 DKK until then)
+    if (Array.isArray(j.shop)) return { list: j.shop, stock: j.stock || {}, payments: !!j.payments, shipping: ship, shippingNorway: shipNo };
+    if (j && "payments" in j) return { list: DEFAULT_SHOP, stock: {}, payments: !!j.payments, shipping: ship, shippingNorway: shipNo };
   } catch { /* the built-in tee below */ }
-  return { list: DEFAULT_SHOP, stock: {}, payments: false, shipping: 50 };
+  return { list: DEFAULT_SHOP, stock: {}, payments: false, shipping: 50, shippingNorway: 150 };
 }
 const shop = await loadShop();
-let shipping = shop.shipping;                                    // DKK, once per order
+let shipping = shop.shipping, shippingNO = shop.shippingNorway;   // DKK, once per order (an order to Norway has its own fee)
 let payments = shop.payments;                                   // the Worker has Stripe switched on: the form leads to the payment page
 let stock = shop.stock;                                         // "product|size|colour" -> how many are left (only for products that track their stock)
 const forSale = shop.list.filter((p) => p.on !== false);
@@ -262,13 +262,13 @@ $(".pp-hero").addEventListener("click", () => { if (mode === "product") openLb(M
 async function refreshStock() {
   const j = await loadShop();
   if (j.list === DEFAULT_SHOP) return;
-  stock = j.stock; shipping = j.shipping;
+  stock = j.stock; shipping = j.shipping; shippingNO = j.shippingNorway;
   cart.refresh();
   const fresh = j.list.find((p) => prod && p.id === prod.id && p.on !== false);
   if (fresh && prod) { prod = Object.assign(prod, fresh); renderOptions(); }
 }
 /* ---------- the cart (basket button + floating menu + checkout) ---------- */
-const cart = createCart({ products, fmt, sfx, apiBase: API_BASE, getStock: () => stock, getShipping: () => shipping, getPayments: () => payments, onRefresh: () => refreshStock() });
+const cart = createCart({ products, fmt, sfx, apiBase: API_BASE, getStock: () => stock, getShipping: (c) => (c === "Norway" ? shippingNO : shipping), getPayments: () => payments, onRefresh: () => refreshStock() });
 
 /* ---------- back from the payment page ---------- */
 function payBanner(text, bad) {

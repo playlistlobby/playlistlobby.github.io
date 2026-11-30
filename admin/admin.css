@@ -230,3 +230,5 @@ table.stock input{width:76px;padding:6px 8px;border-radius:8px;border:1px solid 
 
 .shipbox{margin-top:14px}
 .shipbox .numin{max-width:200px}
+.shipbox .numin{max-width:260px;margin-top:6px}
+.shipbox .numin .lbl{flex:none;min-width:92px;font:700 12px var(--font);color:var(--muted)}

@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#dce7f1">
 <link rel="icon" href="data:,">
 <title>admin · playlist.mag</title>
-<link rel="stylesheet" href="admin.css?v=10">
+<link rel="stylesheet" href="admin.css?v=11">
 </head>
 <body>
 
@@ -64,8 +64,9 @@
     <p class="muted tiny">The order here is the order on the shop wheel.</p>
     <div class="card sect shipbox">
       <h3>Shipping</h3>
-      <p class="muted tiny">One fee per order, however many items are in it. It is shown in the cart and added at checkout. Orders can only be placed from EU countries.</p>
-      <label class="numin" for="shipFee"><input id="shipFee" type="number" min="0" max="1000" step="1" inputmode="numeric" placeholder="50"><em>DKK</em></label>
+      <p class="muted tiny">One fee per order, however many items are in it. It is shown in the cart and added at checkout. Orders can be placed from EU countries and Norway; Norway has its own fee.</p>
+      <label class="numin" for="shipFee"><span class="lbl">Within the EU</span><input id="shipFee" type="number" min="0" max="1000" step="1" inputmode="numeric" placeholder="50"><em>DKK</em></label>
+      <label class="numin" for="shipFeeNo"><span class="lbl">To Norway</span><input id="shipFeeNo" type="number" min="0" max="1000" step="1" inputmode="numeric" placeholder="150"><em>DKK</em></label>
     </div>
   </aside>
   <section class="editor" id="prodEditor"></section>
@@ -87,6 +88,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script type="module" src="admin.js?v=18"></script>
+<script type="module" src="admin.js?v=19"></script>
 </body>
 </html>
