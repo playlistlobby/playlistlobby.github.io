@@ -8,7 +8,7 @@ import { createCart } from "./cart.js?v=1";
 import { API_BASE } from "../api.js";
 import { take } from "../early.js";
 import { sfx } from "../sounds.js";
-import { fx } from "./adjust.js?v=1";
+import { fx } from "./adjust.js?v=2";
 
 const $ = (s, r = document) => r.querySelector(s);
 const wheel = $("#wheel"), product = $("#product");

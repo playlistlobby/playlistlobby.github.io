@@ -232,4 +232,6 @@ input{font:inherit}
 .cart-panel .pp-note{min-height:1.3em;margin-top:10px}
 .pp-buy.added{color:#fff;text-shadow:0 -1px 0 rgba(0,40,10,.4);background:linear-gradient(#78d65a 0%,#4fb33a 47%,#3f9c2e 47.2%,#5cc247 100%)}
 @media (max-width:520px){.cart-panel{right:10px;left:10px;width:auto;border-radius:22px}}
+/* on a computer the basket and its menu sit a little in from the right edge (phones keep the tight spacing above) */
+@media (min-width:521px){.cart-btn,.cart-panel{right:max(44px,env(safe-area-inset-right))}}
 @media (prefers-reduced-motion:reduce){.cart-btn,.cart-panel{transition:opacity .2s ease}.cart-btn.bump{animation:none}}
