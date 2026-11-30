@@ -8,7 +8,7 @@ const body = document.body;
 const glass = document.getElementById("glass");
 const shape = glass.querySelector(".shape");
 const menu = document.getElementById("menu");
-const vid = document.getElementById("vid");
+const bgvid = document.getElementById("bgvid");
 const reduce = matchMedia("(prefers-reduced-motion:reduce)").matches;
 
 /* =========================================================
@@ -238,54 +238,8 @@ const stageEl = document.getElementById("stage");
 const fitSky = () => { const W = stageEl.offsetWidth || 1; document.documentElement.style.setProperty("--wk", Math.max(1, (innerWidth + W) / (2 * W)).toFixed(4)); };
 fitSky(); addEventListener("resize", fitSky);
 
-const FPS = 10;
-const person = document.querySelector(".person");
-const still = person.querySelector(".still");
-const ua = navigator.userAgent;
-const webkit = (/safari/i.test(ua) && !/chrome|chromium|crios|android|edg|opr/i.test(ua)) || /iphone|ipad|ipod/i.test(ua);
-const canWebm = !webkit && !/[?&]frames(&|$)/.test(location.search) && vid.canPlayType('video/webm; codecs="vp9"') !== "";
-
-function startVideo() {
-  vid.src = "assets/person-ae.webm";
-  vid.playbackRate = 1;
-  vid.addEventListener("playing", () => { vid.hidden = false; setTimeout(() => still.remove(), 400); }, { once: true });
-  vid.play().catch(() => person.classList.add("still-only"));
+/* the trailer plays behind everything (muted + inline so every browser allows autoplay); with reduced motion it stays on its first picture */
+if (bgvid) {
+  if (reduce) bgvid.removeAttribute("autoplay");
+  else bgvid.play().catch(() => { /* autoplay blocked: the poster picture stays */ });
 }
-function startFrames() {
-  const big = !/iphone|ipad|ipod/i.test(ua) && !matchMedia("(pointer:coarse)").matches;     // a Mac gets the bigger pictures (sharp on a retina screen), phones the smaller ones (they have less memory)
-  const FW = big ? 672 : 504, FH = big ? 848 : 636, DIR = big ? "pf3" : "pf2";
-  const N = 105, frames = new Array(N);
-  let ready = 0;
-  const cv = document.createElement("canvas");
-  cv.width = FW; cv.height = FH;
-  const g = cv.getContext("2d");
-  const loadOne = (i) => new Promise((res) => {
-    const im = new Image(); im.decoding = "async";
-    im.onload = im.onerror = () => { ready++; res(); };
-    im.src = `assets/${DIR}/${String(i + 1).padStart(3, "0")}.webp`;
-    frames[i] = im;
-  });
-  (async () => {
-    for (let i = 0; i < N; i += 14) await Promise.all(Array.from({ length: Math.min(14, N - i) }, (_, j) => loadOne(i + j)));
-    if (ready < N) return;
-    cv.setAttribute("aria-hidden", "true");
-    person.append(cv);
-    let idx = 0, dir = 1, last = performance.now();
-    g.drawImage(frames[0], 0, 0);
-    const tick = (now) => {
-      if (now - last >= 1000 / FPS) {
-        last += 1000 / FPS * Math.max(1, Math.floor((now - last) / (1000 / FPS)));
-        idx += dir;
-        if (idx >= N - 1) { idx = N - 1; dir = -1; } else if (idx <= 0) { idx = 0; dir = 1; }
-        g.clearRect(0, 0, cv.width, cv.height);
-        g.drawImage(frames[idx], 0, 0);
-        if (still.isConnected) setTimeout(() => still.remove(), 200);
-      }
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  })();
-}
-if (reduce) person.classList.add("still-only");
-else if (canWebm) startVideo();
-else { person.classList.add("still-only"); startFrames(); }

@@ -194,3 +194,9 @@ html.off-vignette .vignette{display:none}
 html.off-veil .veil{display:none}
 html.off-bg::before{background-image:none}
 html.off-blur .person{filter:none!important}
+
+/* the trailer video behind the UI; it blurs and dims a little when the glass play button is clicked (scene 2) */
+.stage > .bgvid{position:fixed;inset:0;z-index:1;overflow:hidden;background:#000}
+.bgvid video{position:absolute;left:50%;top:50%;width:100%;height:100%;object-fit:cover;transform:translate(-50%,-50%) scale(1.02);
+  filter:blur(0);transition:filter 1.1s cubic-bezier(.22,.8,.2,1),transform 1.1s cubic-bezier(.22,.8,.2,1)}
+body.s2 .bgvid video{filter:blur(22px) brightness(.85);transform:translate(-50%,-50%) scale(1.12)}
