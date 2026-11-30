@@ -1,7 +1,7 @@
 // playlist.mag · Admin: the apps on the projects page (picture, title, article, media, the page text), the shop (products, sizes, colours, photos, stock), and the orders and inquiries.
 // Everything is kept here until "Save and publish"; the picture/video uploads go straight to the Worker.
 import { API_BASE } from "../api.js";
-import { fx, isNeutral, norm, NEUTRAL } from "../shop/adjust.js?v=1";
+import { fx, isNeutral, norm, NEUTRAL } from "../shop/adjust.js?v=2";
 import { renderOverview, renderFinances, DEFAULT_FIN, ordersCsv, download, dayKey } from "./finance.js?v=1";
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -613,7 +613,7 @@ function renderPEditor() {
   const adjBox = h("div", { class: "adjbox" });
   function drawAdj() {
     const m = p.photos[selPh];
-    if (!m) { adjBox.replaceChildren(h("p", { class: "muted tiny" }, "Tap a photo to adjust its levels and contrast. The file itself is not changed.")); return; }
+    if (!m) { adjBox.replaceChildren(h("p", { class: "muted tiny" }, "Tap a photo to adjust its levels, contrast, saturation and vibrance. The file itself is not changed.")); return; }
     const a = (m.adjust = { ...NEUTRAL, ...(m.adjust || {}) }), vals = [];
     const prev = fx(h("img", { class: "adjprev-img", src: resS(m.src), alt: "" }), a);
     const refresh = () => { fx(prev, a); fx(grid.querySelectorAll(".tile")[selPh]?.querySelector("img"), a); vals.forEach((f) => f()); };
@@ -628,19 +628,21 @@ function renderPEditor() {
       return h("label", { class: "sl", title: hint }, h("span", { class: "sln" }, label), inp, val);
     };
     adjBox.replaceChildren(
-      h("h4", {}, `Photo ${selPh + 1}: levels & contrast`),
+      h("h4", {}, `Photo ${selPh + 1}: levels, contrast & colour`),
       h("div", { class: "adj-row" }, h("div", { class: "adjprev" }, prev),
         h("div", { class: "adj-sliders" },
           slider("Black point", "bk", 0, 90, 1, (v) => v + "%", "Pixels darker than this become pure black"),
           slider("White point", "wh", 10, 100, 1, (v) => v + "%", "Pixels brighter than this become pure white"),
           slider("Midtones", "g", 0.3, 3, 0.05, (v) => Number(v).toFixed(2), "Above 1 brightens the midtones, below 1 darkens them"),
-          slider("Contrast", "c", 0.3, 2.5, 0.05, (v) => Number(v).toFixed(2) + "×", "1 = unchanged"))),
+          slider("Contrast", "c", 0.3, 2.5, 0.05, (v) => Number(v).toFixed(2) + "×", "1 = unchanged"),
+          slider("Saturation", "sat", -100, 100, 1, (v) => (v > 0 ? "+" : "") + v, "How colourful everything is. -100 = black and white"),
+          slider("Vibrance", "vib", -100, 100, 1, (v) => (v > 0 ? "+" : "") + v, "Like saturation, but it works on the dull colours more than the vivid ones, so skin tones and bright colours are not overdone"))),
       h("div", { class: "row-end" },
         h("button", { class: "btn small ghost", type: "button", onclick: () => { Object.assign(a, NEUTRAL); setSDirty(); drawPhotos(); drawAdj(); } }, "Reset this photo"),
         h("button", { class: "btn small ghost", type: "button", onclick: () => { selPh = -1; drawPhotos(); drawAdj(); } }, "Done")));
   }
   function drawPhotos() {
-    grid.replaceChildren(...p.photos.map((m, i, all) => h("div", { class: "tile" + (i === selPh ? " sel" : ""), title: "Tap to adjust levels and contrast", onclick: (e) => { if (e.target.closest(".tools")) return; selPh = i; drawPhotos(); drawAdj(); } },
+    grid.replaceChildren(...p.photos.map((m, i, all) => h("div", { class: "tile" + (i === selPh ? " sel" : ""), title: "Tap to adjust levels, contrast and colour", onclick: (e) => { if (e.target.closest(".tools")) return; selPh = i; drawPhotos(); drawAdj(); } },
       fx(h("img", { src: resS(m.thumb), alt: "", loading: "lazy" }), m.adjust),
       h("div", { class: "tools" },
         h("button", { type: "button", title: "Earlier", disabled: i === 0, onclick: () => { [all[i - 1], all[i]] = [all[i], all[i - 1]]; if (selPh === i) selPh = i - 1; else if (selPh === i - 1) selPh = i; setSDirty(); drawPhotos(); drawAdj(); } }, "◀"),
