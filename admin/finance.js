@@ -31,22 +31,25 @@ export function windowOf(range, now = new Date()) {
   return { from, to, prev };
 }
 
+/* the items of an order: a cart order lists them, an older order is one item */
+export const itemsOf = (o) => (Array.isArray(o.items) && o.items.length ? o.items : [{ productId: o.productId, product: o.product, size: o.size, color: o.color, qty: 1, price: o.price }]);
+
 /* the money of one paid order, in DKK */
 export function orderMoney(o, fin) {
-  const s = fin.settings, gross = num(o.amount != null ? o.amount / 100 : o.price);
+  const s = fin.settings, gross = num(o.amount != null ? o.amount / 100 : o.total ?? o.price);
   const vat = gross - gross / (1 + s.vat / 100);
   const fee = o.intent ? gross * (s.feePct / 100) + s.feeFixed : 0;             // only card payments through Stripe have a fee
-  const cogs = num(fin.costs[o.productId]);
-  const ship = num(s.shipping);
-  return { gross, vat, fee, cogs, ship, profit: gross - vat - fee - cogs - ship };
+  const cogs = itemsOf(o).reduce((t, i) => t + num(fin.costs[i.productId]) * (num(i.qty) || 1), 0);
+  const ship = num(s.shipping);                                                 // what the parcel costs you; the fee the buyer paid is part of the revenue
+  return { gross, vat, fee, cogs, ship, shipIn: num(o.shipping), profit: gross - vat - fee - cogs - ship };
 }
 
 const inWin = (iso, w) => { const t = new Date(iso).getTime(); return Number.isFinite(t) && (!w.from || t >= w.from.getTime()) && t < w.to.getTime(); };
 
 function totals(orders, fin, w, expenses) {
   const paid = orders.filter((o) => o.paid && inWin(o.paidAt || o.at, w));
-  const t = { orders: paid.length, gross: 0, vat: 0, fee: 0, cogs: 0, ship: 0, expenses: 0 };
-  for (const o of paid) { const m = orderMoney(o, fin); t.gross += m.gross; t.vat += m.vat; t.fee += m.fee; t.cogs += m.cogs; t.ship += m.ship; }
+  const t = { orders: paid.length, gross: 0, vat: 0, fee: 0, cogs: 0, ship: 0, shipIn: 0, expenses: 0 };
+  for (const o of paid) { const m = orderMoney(o, fin); t.gross += m.gross; t.vat += m.vat; t.fee += m.fee; t.cogs += m.cogs; t.ship += m.ship; t.shipIn += m.shipIn; }
   t.expenses = expenses.filter((e) => inWin(e.date + "T12:00:00", w)).reduce((a, e) => a + num(e.amount), 0);
   t.net = t.gross - t.vat;
   t.spend = t.expenses + t.cogs + t.ship + t.fee;
@@ -84,17 +87,21 @@ export function computeStats(orders, fin, range, now = new Date()) {
   }
 
   // breakdowns
-  const group = (keyOf, labelOf) => {
+  const group = (keyOf, labelOf) => {                                     // every item of an order counts (a cart can hold several)
     const m = new Map();
     for (const o of paid) {
-      const k = keyOf(o), g = m.get(k) || { key: k, label: labelOf(o), units: 0, gross: 0, profit: 0 };
-      const mm = orderMoney(o, fin); g.units++; g.gross += mm.gross; g.profit += mm.profit; m.set(k, g);
+      const mm = orderMoney(o, fin), its = itemsOf(o), sub = its.reduce((t, i) => t + num(i.price) * (num(i.qty) || 1), 0);
+      for (const i of its) {
+        const q = num(i.qty) || 1, line = o.items ? num(i.price) * q : mm.gross, w = sub > 0 ? (num(i.price) * q) / sub : 1 / its.length;
+        const k = keyOf(o, i), g = m.get(k) || { key: k, label: labelOf(o, i), units: 0, gross: 0, profit: 0 };
+        g.units += q; g.gross += line; g.profit += mm.profit * w; m.set(k, g);
+      }
     }
     return [...m.values()].sort((a, b) => b.gross - a.gross || b.units - a.units);
   };
-  const byProduct = group((o) => o.productId || o.product, (o) => o.product || "?");
-  const bySize = group((o) => o.size || "-", (o) => o.size || "no size");
-  const byColor = group((o) => o.color || "-", (o) => o.color || "no colour");
+  const byProduct = group((o, i) => i.productId || i.product, (o, i) => i.product || "?");
+  const bySize = group((o, i) => i.size || "-", (o, i) => i.size || "no size");
+  const byColor = group((o, i) => i.color || "-", (o, i) => i.color || "no colour");
   const byCountry = group((o) => (o.country || "?").trim().toLowerCase(), (o) => (o.country || "?").trim());
   const byWeekday = Array.from({ length: 7 }, (_, i) => ({ label: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][i], value: 0, count: 0 }));
   for (const o of paid) { const d = (new Date(o.paidAt || o.at).getDay() + 6) % 7; byWeekday[d].value += orderMoney(o, fin).gross; byWeekday[d].count++; }
@@ -113,8 +120,8 @@ export function computeStats(orders, fin, range, now = new Date()) {
 const csvCell = (v) => { v = String(v ?? ""); return /[",\n;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
 export const toCsv = (rows) => "﻿" + rows.map((r) => r.map(csvCell).join(";")).join("\r\n");
 export function ordersCsv(orders, fin) {
-  const head = ["Date", "Status", "Paid", "Paid at", "Name", "Email", "Phone", "Street", "Zip", "City", "Country", "Product", "Colour", "Size", "Price", "Paid amount (DKK)", "VAT", "Stripe fee (est.)", "Product cost", "Profit (est.)"];
-  const rows = orders.map((o) => { const m = o.paid ? orderMoney(o, fin) : null; return [o.at, o.status || "", o.paid ? "yes" : "no", o.paidAt || "", o.name, o.email, o.phone, o.street, o.zip, o.city, o.country, o.product, o.color, o.size, o.price, m ? m.gross.toFixed(2) : "", m ? m.vat.toFixed(2) : "", m ? m.fee.toFixed(2) : "", m ? m.cogs.toFixed(2) : "", m ? m.profit.toFixed(2) : ""]; });
+  const head = ["Date", "Status", "Paid", "Paid at", "Name", "Email", "Phone", "Street", "Zip", "City", "Country", "Items", "Shipping (buyer paid)", "Order total", "Paid amount (DKK)", "VAT", "Stripe fee (est.)", "Product cost", "Profit (est.)"];
+  const rows = orders.map((o) => { const m = o.paid ? orderMoney(o, fin) : null; return [o.at, o.status || "", o.paid ? "yes" : "no", o.paidAt || "", o.name, o.email, o.phone, o.street, o.zip, o.city, o.country, itemsOf(o).map((i) => `${i.qty || 1}x ${i.product}${i.color ? " " + i.color : ""}${i.size ? " " + i.size : ""}`).join(" + "), o.shipping ?? "", o.total ?? o.price, m ? m.gross.toFixed(2) : "", m ? m.vat.toFixed(2) : "", m ? m.fee.toFixed(2) : "", m ? m.cogs.toFixed(2) : "", m ? m.profit.toFixed(2) : ""]; });
   return toCsv([head, ...rows]);
 }
 export const expensesCsv = (fin) => toCsv([["Date", "Name", "Category", "Amount (DKK)"], ...fin.expenses.map((e) => [e.date, e.name, e.category, e.amount])]);
@@ -179,7 +186,7 @@ export function renderOverview(h, { orders, fin, state, rerender }) {
       h("p", { class: "muted tiny" }, "Only paid orders count. Hover a bar for the exact amount.")),
     h("div", { class: "card sect" }, h("h3", {}, "Where the money goes"),
       h("table", { class: "tbl waterfall" }, h("tbody", {},
-        ...[["Revenue (what buyers paid)", c.gross, ""], ["VAT (" + fin.settings.vat + "% included in prices)", -c.vat, "neg"], ["Stripe fees (estimate)", -c.fee, "neg"], ["Product cost", -c.cogs, "neg"], ["Shipping", -c.ship, "neg"], ["Expenses", -c.expenses, "neg"]]
+        ...[["Revenue (what buyers paid" + (c.shipIn ? ", incl. " + kr(c.shipIn) + " shipping" : "") + ")", c.gross, ""], ["VAT (" + fin.settings.vat + "% included in prices)", -c.vat, "neg"], ["Stripe fees (estimate)", -c.fee, "neg"], ["Product cost", -c.cogs, "neg"], ["Shipping", -c.ship, "neg"], ["Expenses", -c.expenses, "neg"]]
           .map(([l, v, cls]) => h("tr", {}, h("td", {}, l), h("td", { class: "r " + cls }, kr(v)))),
         h("tr", { class: "sum" }, h("td", {}, "Profit"), h("td", { class: "r" + (c.profit < 0 ? " neg" : " good") }, kr(c.profit))))),
       !Object.keys(fin.costs).length ? h("p", { class: "muted tiny" }, "Tip: add what each product costs to make under Finances, so the profit is real.") : null),

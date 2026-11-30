@@ -4,7 +4,7 @@
 //  - click a shirt: the others disappear, the shirt glides to the top of the screen and the product page zooms out into view
 //  - the product page: colour and size, its photos (tap one for the full size), then delivery details (see order.js)
 //  - the products come from the admin (Worker /api/shop: on/off, sizes, colours, stock); without them the built-in tee is shown
-import { cleanOrder } from "./order.js";
+import { createCart } from "./cart.js?v=1";
 import { API_BASE } from "../api.js";
 import { take } from "../early.js";
 import { sfx } from "../sounds.js";
@@ -22,12 +22,14 @@ async function loadShop() {
   try {
     const early = take("shop");                                 // the request that was started in the page head, if there is one
     const j = await Promise.race([early || fetch(API_BASE + "/api/shop", { cache: "no-store" }).then((r) => r.json()), new Promise((_, no) => setTimeout(no, 2500))]);
-    if (Array.isArray(j.shop)) return { list: j.shop, stock: j.stock || {}, payments: !!j.payments };
-    if (j && "payments" in j) return { list: DEFAULT_SHOP, stock: {}, payments: !!j.payments };
+    const ship = Number.isFinite(Number(j.shipping)) ? Number(j.shipping) : 50;          // one shipping fee for the whole order (the admin sets it; 50 DKK until then)
+    if (Array.isArray(j.shop)) return { list: j.shop, stock: j.stock || {}, payments: !!j.payments, shipping: ship };
+    if (j && "payments" in j) return { list: DEFAULT_SHOP, stock: {}, payments: !!j.payments, shipping: ship };
   } catch { /* the built-in tee below */ }
-  return { list: DEFAULT_SHOP, stock: {}, payments: false };
+  return { list: DEFAULT_SHOP, stock: {}, payments: false, shipping: 50 };
 }
 const shop = await loadShop();
+let shipping = shop.shipping;                                    // DKK, once per order
 let payments = shop.payments;                                   // the Worker has Stripe switched on: the form leads to the payment page
 let stock = shop.stock;                                         // "product|size|colour" -> how many are left (only for products that track their stock)
 const forSale = shop.list.filter((p) => p.on !== false);
@@ -162,7 +164,7 @@ addEventListener("popstate", () => {
 });
 
 /* ---------- the product page: colour, size, photos, then delivery details ---------- */
-const sizesEl = $("#pp-sizes"), colorsEl = $("#pp-colors"), form = $("#pp-form"), note = $("#pp-note"), buy = $("#pp-buy"), left = $("#pp-left"), thumbsEl = $("#pp-thumbs");
+const sizesEl = $("#pp-sizes"), colorsEl = $("#pp-colors"), note = $("#pp-note"), buy = $("#pp-buy"), left = $("#pp-left"), thumbsEl = $("#pp-thumbs");
 let prod = null, size = "", color = "";
 const onSizes = (p) => (p.sizes || []).filter((x) => x.on !== false), onColors = (p) => (p.colors || []).filter((x) => x.on !== false);
 const stockOf = (p, sid, cid) => (p.track ? Number(stock[`${p.id}|${sid || "x"}|${cid || "x"}`]) || 0 : Infinity);
@@ -191,8 +193,7 @@ function showProduct(p) {
     b.append(im); b.addEventListener("click", () => openLb(k));
     return b;
   }));
-  form.hidden = true; buy.hidden = false; note.textContent = ""; sending = false;
-  form.querySelectorAll("input,button").forEach((x) => (x.disabled = false));
+  note.textContent = "";
   renderOptions();
 }
 function renderOptions() {
@@ -222,17 +223,19 @@ function renderOptions() {
   left.textContent = p.track && picked && n > 0 && n <= 5 ? (n === 1 ? "Only 1 left" : `Only ${n} left`) : "";
   const gone = p.track && stockFor(p, "", "") <= 0;
   const price = document.createElement("span"); price.id = "pp-buy-price"; price.textContent = fmt(p.price);
-  buy.replaceChildren(...(gone ? ["Sold out"] : ["Buy · ", price]));
+  buy.replaceChildren(...(gone ? ["Sold out"] : ["Add to cart · ", price]));
   buy.disabled = gone;
 }
+let addedTimer = 0;
 buy.addEventListener("click", () => {
   const nudge = (el, msg) => { sfx("no"); note.textContent = msg; el.classList.remove("nudge"); void el.offsetWidth; el.classList.add("nudge"); };
   if (onColors(prod).length && !color) return nudge(colorsEl, "Pick a colour first.");
   if (onSizes(prod).length && !size) return nudge(sizesEl, "Pick a size first.");
+  const r = cart.add(prod, size, color);
+  if (!r.ok) { sfx("no"); note.textContent = r.msg; return; }
   note.textContent = ""; sfx("tock");
-  form.hidden = false; buy.hidden = true;
-  setTimeout(() => form.querySelector("input")?.focus({ preventScroll: true }), 50);
-  form.scrollIntoView({ behavior: "smooth", block: "start" });
+  clearTimeout(addedTimer); buy.textContent = "Added to cart ✓"; buy.classList.add("added");
+  addedTimer = setTimeout(() => { buy.classList.remove("added"); if (prod) renderOptions(); }, 1400);
 });
 
 /* ---------- the photos, full size ---------- */
@@ -257,45 +260,15 @@ $(".pp-hero").addEventListener("click", () => { if (mode === "product") openLb(M
 async function refreshStock() {
   const j = await loadShop();
   if (j.list === DEFAULT_SHOP) return;
-  stock = j.stock;
+  stock = j.stock; shipping = j.shipping;
+  cart.refresh();
   const fresh = j.list.find((p) => prod && p.id === prod.id && p.on !== false);
   if (fresh && prod) { prod = Object.assign(prod, fresh); renderOptions(); }
 }
-let sending = false;
-if (payments) { const sb = form.querySelector("[type=submit]"); if (sb) sb.textContent = "Continue to payment"; }
-form.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  if (sending) return;
-  const v = Object.fromEntries(new FormData(form).entries());
-  let order;
-  try { order = { ...cleanOrder(v), product: prod.id, size, color }; } catch (err) { sfx("no"); note.textContent = err.message; return; }
-  // Payments are not switched on: the order is kept as an unpaid request that the owner sees in the admin (/admin/, Orders). Nothing is charged.
-  sending = true; note.textContent = payments ? "One moment…" : "Sending…";
-  const btn = form.querySelector("[type=submit]"); if (btn) btn.disabled = true;
-  try {
-    const r = await fetch(API_BASE + "/api/order", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(order) });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error ? j.error[0].toUpperCase() + j.error.slice(1) + "." : "Something went wrong. Try again in a moment.");
-    if (j.checkout) {                                           // Stripe's payment page: the item is held for 30 minutes while the buyer pays
-      sfx("sent"); note.textContent = "Taking you to the secure payment…";
-      location.href = j.checkout;
-      return;
-    }
-    if (prod.track) { const k = `${prod.id}|${size || "x"}|${color || "x"}`; stock[k] = Math.max(0, (Number(stock[k]) || 0) - 1); }
-    sfx("sent");
-    note.textContent = "Thank you, your order request is in. Payments aren't switched on yet, so nothing was charged: we'll get in touch to finish it.";
-    form.querySelectorAll("input,button").forEach((x) => (x.disabled = true));
-  } catch (err) {
-    sfx("no");
-    note.textContent = err.message === "Failed to fetch" ? "Can't reach the shop right now. Try again in a moment." : err.message;
-    sending = false; if (btn) btn.disabled = false;
-    refreshStock();                                             // it may have been sold out or switched off in the meantime
-  }
-});
+/* ---------- the cart (basket button + floating menu + checkout) ---------- */
+const cart = createCart({ products, fmt, sfx, apiBase: API_BASE, getStock: () => stock, getShipping: () => shipping, getPayments: () => payments, onRefresh: () => refreshStock() });
 
 /* ---------- back from the payment page ---------- */
-// "back" from Stripe can show this page again as it was (form locked): unlock it
-addEventListener("pageshow", (e) => { if (e.persisted && sending && !form.hidden) { sending = false; form.querySelectorAll("input,button").forEach((x) => (x.disabled = false)); note.textContent = ""; refreshStock(); } });
 function payBanner(text, bad) {
   const b = document.createElement("div"); b.className = "pay-banner" + (bad ? " bad" : ""); b.setAttribute("role", "status"); b.textContent = text;
   const close = () => { b.classList.remove("on"); setTimeout(() => b.remove(), 400); };
@@ -304,11 +277,12 @@ function payBanner(text, bad) {
 }
 {
   const q = new URLSearchParams(location.search);
-  if (q.get("paid")) { payBanner("Thank you! Your payment went through. A receipt is on its way to your email."); sfx("sent"); }
+  if (q.get("paid")) { cart.clear(); payBanner("Thank you! Your payment went through. A receipt is on its way to your email."); sfx("sent"); }
   else if (q.get("cancelled")) {
     payBanner("The payment was cancelled. Nothing was charged.", true);
     const o = q.get("o");
     if (o) fetch(API_BASE + "/api/order-cancel", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ o }) }).then(() => refreshStock()).catch(() => {});
+    setTimeout(() => cart.open(), 700);                         // the cart is still there: the buyer can try again
   }
   if (q.get("paid") || q.get("cancelled")) history.replaceState(null, "", location.pathname);
 }

@@ -227,3 +227,6 @@ table.stock input{width:76px;padding:6px 8px;border-radius:8px;border:1px solid 
 .addexp{display:grid;grid-template-columns:130px 1fr 130px 130px auto;gap:8px}
 .addexp input,.addexp select{padding:8px 10px;border:1px solid var(--line);border-radius:10px;font:14px var(--font);min-width:0}
 @media(max-width:720px){.addexp{grid-template-columns:1fr 1fr}.addexp input[type=text]{grid-column:1/-1}}
+
+.shipbox{margin-top:14px}
+.shipbox .numin{max-width:200px}

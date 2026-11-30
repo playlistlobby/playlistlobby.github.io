@@ -476,6 +476,7 @@ let selP = -1;                 // selected product
 let stockLive = {};            // "product|size|colour" -> count, as the shop has it
 let stockTouched = {};         // the counts changed here (only these are sent, so a sale made meanwhile is not overwritten)
 let savedShopMedia = new Set();
+let shipping = 50;            // DKK: the one shipping fee of an order (the shop shows 50 until it is changed)
 const DEFAULT_SHOP = [{ id: "playlist-tee", name: "Playlist tee", price: 10000, on: true, track: false, img: "assets/tee-playlist3.webp", photos: [], colors: [],
   blurb: "A white cotton tee with the playlist logo in liquid glass on the chest.", sizes: ["S", "M", "L", "XL"].map((n) => ({ id: n.toLowerCase(), name: n, on: true })) }];
 const resS = (u) => (/^https?:\/\//.test(u || "") ? u : "../shop/" + (u || ""));
@@ -492,6 +493,7 @@ async function loadShop() {
   const j = await api("/api/shop");
   products = (Array.isArray(j.shop) ? j.shop : JSON.parse(JSON.stringify(DEFAULT_SHOP))).map(normP);
   stockLive = j.stock || {}; stockTouched = {};
+  shipping = Number.isFinite(Number(j.shipping)) ? Number(j.shipping) : 50; $("#shipFee").value = shipping;
   savedShopMedia = shopMediaOf(Array.isArray(j.shop) ? products : []);
   selP = products.length ? 0 : -1;
 }
@@ -721,6 +723,7 @@ $("#delTests").addEventListener("click", () => {
   setSDirty(); renderPList(); renderPEditor();
 });
 
+$("#shipFee").addEventListener("input", (e) => { shipping = Math.max(0, Math.min(1000, Math.round(Number(e.target.value) || 0))); setSDirty(); });
 async function saveShop() {
   for (const p of products) {
     const bad = (msg) => { toast(`“${p.name || "Untitled"}”: ${msg}`, true); selP = products.indexOf(p); renderPList(); renderPEditor(); };
@@ -735,10 +738,11 @@ async function saveShop() {
     const body = products.map((p) => ({ id: p.id, name: p.name.trim(), price: p.price, blurb: (p.blurb || "").trim(), on: p.on, track: p.track, img: p.img,
       photos: p.photos.map((m) => { const { adjust, ...rest } = m; return adjust && !isNeutral(adjust) ? { ...rest, adjust: norm(adjust) } : rest; }),
       sizes: p.sizes.map((s) => ({ id: s.id, name: s.name.trim(), on: s.on })), colors: p.colors.map((c) => ({ id: c.id, name: c.name.trim(), hex: c.hex || "#cccccc", on: c.on, ...(c.img ? { img: c.img } : {}) })), }));
-    const out = await api("/api/shop", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ products: body, stock: stockTouched }) });
+    const out = await api("/api/shop", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ products: body, stock: stockTouched, shipping }) });
     const now = shopMediaOf(out.shop);
     for (const u of savedShopMedia) if (!now.has(u)) fetch(u, { method: "DELETE", headers: { authorization: "Bearer " + token } }).catch(() => {});
     savedShopMedia = now; stockLive = out.stock || {}; stockTouched = {};
+    if (Number.isFinite(Number(out.shipping))) { shipping = Number(out.shipping); $("#shipFee").value = shipping; }
     setSDirty(false); renderPEditor();
     $("#saveMsg").textContent = "Saved. The shop is updated.";
     toast("Saved: the shop is updated.");
@@ -856,7 +860,10 @@ function renderInbox() {
           h("span", {}, h("span", { class: "tag" + (it.done ? "" : " new") }, it.done ? "HANDLED" : "NEW"), " ", h("span", { class: "tag" + (it.paid ? " ok" : "") }, it.paid ? "PAID" : it.status === "pending" ? "AWAITING PAYMENT" : it.status === "cancelled" || it.status === "expired" ? "NOT PAID" : "UNPAID")),
           h("span", { class: "when" }, fmt(it.at))),
         h("dl", { class: "grid" },
-          ...row("Item", `${it.product}${it.color ? " · " + it.color : ""}${it.size ? " · size " + it.size : ""} · ${Number(it.price).toLocaleString("da-DK")} ${it.currency}`),
+          ...(Array.isArray(it.items) && it.items.length
+            ? [...it.items.flatMap((i) => row(i.qty > 1 ? i.qty + " × item" : "Item", `${i.product}${i.color ? " · " + i.color : ""}${i.size ? " · size " + i.size : ""} · ${Number(i.price * i.qty).toLocaleString("da-DK")} ${it.currency}`)),
+               ...row("Shipping", `${Number(it.shipping || 0).toLocaleString("da-DK")} ${it.currency}`), ...row("Order total", `${Number(it.total ?? it.price).toLocaleString("da-DK")} ${it.currency}`)]
+            : row("Item", `${it.product}${it.color ? " · " + it.color : ""}${it.size ? " · size " + it.size : ""} · ${Number(it.price).toLocaleString("da-DK")} ${it.currency}`)),
           ...row("Email", h("a", { href: "mailto:" + it.email }, it.email)),
           ...row("Phone", h("a", { href: "tel:" + it.phone.replace(/[^+0-9]/g, "") }, it.phone)),
           ...row("Address", `${it.street}, ${it.zip} ${it.city}, ${it.country}`),
