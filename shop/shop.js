@@ -8,6 +8,7 @@ import { cleanOrder } from "./order.js";
 import { API_BASE } from "../api.js";
 import { take } from "../early.js";
 import { sfx } from "../sounds.js";
+import { fx } from "./adjust.js?v=1";
 
 const $ = (s, r = document) => r.querySelector(s);
 const wheel = $("#wheel"), product = $("#product");
@@ -64,7 +65,7 @@ let mode = "ring";            // "ring" | "opening" | "product" | "closing"
 const els = products.map((p, i) => {
   const b = document.createElement("button");
   b.type = "button"; b.className = "item"; b.setAttribute("aria-label", p.name + ", " + fmt(p.price));
-  const im = new Image(); im.alt = ""; im.decoding = "async"; im.draggable = false; im.src = p.img;
+  const im = new Image(); im.alt = ""; im.decoding = "async"; im.draggable = false; im.src = p.img; fx(im, p.adjust);
   b.append(im);
   wheel.append(b);
   b.addEventListener("click", () => { sfx("tock"); openProduct(i); });
@@ -181,12 +182,12 @@ function showProduct(p) {
   $("#pp-title").textContent = p.name;
   $("#pp-price").textContent = fmt(p.price);
   const blurb = $("#pp-blurb"); blurb.textContent = p.blurb || ""; blurb.hidden = !p.blurb;
-  heroImg.src = p.img; heroImg.alt = p.name;
+  heroImg.src = p.img; heroImg.alt = p.name; fx(heroImg, p.adjust);
   const g = gallery(p);
   thumbsEl.hidden = g.length < 2;
   thumbsEl.replaceChildren(...g.map((m, k) => {
     const b = document.createElement("button"); b.type = "button"; b.className = "thumb"; b.setAttribute("aria-label", "Photo " + (k + 1) + " of " + g.length);
-    const im = new Image(); im.src = m.thumb; im.alt = ""; im.loading = "lazy"; im.decoding = "async"; im.draggable = false;
+    const im = new Image(); im.src = m.thumb; im.alt = ""; im.loading = "lazy"; im.decoding = "async"; im.draggable = false; fx(im, p.adjust);
     b.append(im); b.addEventListener("click", () => openLb(k));
     return b;
   }));
@@ -240,7 +241,7 @@ let lbList = [], lbI = 0, lbX = null;
 const lbOpen = () => !lb.hidden;
 function showLb(i) {
   lbI = (i + lbList.length) % lbList.length;
-  lbImg.src = lbList[lbI].src; lbImg.alt = lbList[lbI].alt || "";
+  lbImg.src = lbList[lbI].src; lbImg.alt = lbList[lbI].alt || ""; fx(lbImg, prod?.adjust);
   $("#lb-count").textContent = lbList.length > 1 ? `${lbI + 1} / ${lbList.length}` : "";
   $("#lb-prev").hidden = $("#lb-next").hidden = lbList.length < 2;
 }

@@ -178,3 +178,12 @@ table.stock input{width:76px;padding:6px 8px;border-radius:8px;border:1px solid 
 .fit-img{position:absolute;max-width:none;max-height:none;height:auto;display:block;pointer-events:none;-webkit-user-drag:none}
 
 .msg .tag.ok{background:#d9f2c9;color:#1f5a14;border-color:#86c36b}
+
+/* picture levels & contrast */
+.adj-row{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}
+.bigthumb.adjprev{width:160px;height:160px}
+.adj-sliders{flex:1;min-width:220px;display:grid;gap:10px}
+.sl{display:grid;grid-template-columns:96px 1fr 52px;align-items:center;gap:10px;font:600 13px var(--font)}
+.sl .sln{color:var(--muted)}
+.sl .val{text-align:right;font-variant-numeric:tabular-nums}
+.sl input[type=range]{width:100%;accent-color:#3b6cff}

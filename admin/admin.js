@@ -1,6 +1,7 @@
 // playlist.mag · Admin: the apps on the projects page (picture, title, article, media, the page text), the shop (products, sizes, colours, photos, stock), and the orders and inquiries.
 // Everything is kept here until "Save and publish"; the picture/video uploads go straight to the Worker.
 import { API_BASE } from "../api.js";
+import { fx, isNeutral, norm, NEUTRAL } from "../shop/adjust.js?v=1";
 
 const $ = (s, r = document) => r.querySelector(s);
 const TOKEN_KEY = "pm-admin-token";
@@ -520,7 +521,7 @@ const fmtDkk = (n) => Number(n || 0).toLocaleString("da-DK") + " DKK";
 function renderPList() {
   const ul = $("#prodList");
   ul.replaceChildren(...(products.length ? products.map((p, i) => h("li", { class: "app-row" + (i === selP ? " on" : "") + (p.on ? "" : " off"), onclick: () => { selP = i; renderPList(); renderPEditor(); } },
-    h("span", { class: "pthumb", style: p.img ? `background-image:url('${resS(p.img).replace(/'/g, "%27")}')` : "" }),
+    fx(h("span", { class: "pthumb", style: p.img ? `background-image:url('${resS(p.img).replace(/'/g, "%27")}')` : "" }), p.adjust),
     h("span", { class: "nm" }, p.name || "Untitled", h("small", {}, `${fmtDkk(p.price)} · ${p.on ? "on sale" : "off"}`)),
     h("span", { class: "arrows" },
       h("button", { type: "button", title: "Move up", disabled: i === 0, onclick: (e) => { e.stopPropagation(); moveP(i, -1); } }, "▲"),
@@ -541,6 +542,27 @@ function renderPEditor() {
 
   // main picture
   const imgPrev = h("span", { class: "bigthumb", style: p.img ? `background-image:url('${resS(p.img).replace(/'/g, "%27")}')` : "" }, p.img ? null : "?");
+  // levels + contrast (never changes the files: the shop draws the pictures through a filter)
+  const adj = (p.adjust = { ...NEUTRAL, ...(p.adjust || {}) });
+  const advPrev = h("span", { class: "bigthumb adjprev", style: p.img ? `background-image:url('${resS(p.img).replace(/'/g, "%27")}')` : "" }, p.img ? null : "?");
+  const sliderVals = [];
+  const refreshFx = () => {
+    fx(imgPrev, adj); fx(advPrev, adj);
+    ed.querySelectorAll(".tile img").forEach((im) => fx(im, adj));
+    const row = $("#prodList .app-row.on .pthumb"); if (row) fx(row, adj);
+    sliderVals.forEach((f) => f());
+  };
+  const slider = (label, key, min, max, step, show, hint) => {
+    const val = h("span", { class: "val" });
+    const upd = () => { val.textContent = show(adj[key]); }; upd(); sliderVals.push(upd);
+    const inp = h("input", { type: "range", min, max, step, value: adj[key], "aria-label": label, oninput: (e) => {
+      let v = Number(e.target.value);
+      if (key === "bk" && v > adj.wh - 5) { v = adj.wh - 5; e.target.value = v; }
+      if (key === "wh" && v < adj.bk + 5) { v = adj.bk + 5; e.target.value = v; }
+      adj[key] = v; refreshFx(); setSDirty();
+    }, ondblclick: (e) => { e.target.value = NEUTRAL[key]; adj[key] = NEUTRAL[key]; refreshFx(); setSDirty(); } });
+    return h("label", { class: "sl", title: hint }, h("span", { class: "sln" }, label), inp, val);
+  };
   const imgInput = h("input", { type: "file", accept: "image/*", hidden: true, onchange: async (e) => {
     const f = e.target.files[0]; e.target.value = ""; if (!f) return;
     busy++; updateBar();
@@ -607,7 +629,7 @@ function renderPEditor() {
   const addTile = h("div", { class: "addtile", onclick: () => photoInput.click() }, "+ Add photos");
   function drawPhotos() {
     grid.replaceChildren(...p.photos.map((m, i, all) => h("div", { class: "tile" },
-      h("img", { src: resS(m.thumb), alt: "", loading: "lazy" }),
+      fx(h("img", { src: resS(m.thumb), alt: "", loading: "lazy" }), adj),
       h("div", { class: "tools" },
         h("button", { type: "button", title: "Earlier", disabled: i === 0, onclick: () => { [all[i - 1], all[i]] = [all[i], all[i - 1]]; setSDirty(); drawPhotos(); } }, "◀"),
         h("button", { type: "button", class: "x", title: "Remove", onclick: () => { all.splice(i, 1); setSDirty(); drawPhotos(); } }, "✕"),
@@ -631,6 +653,17 @@ function renderPEditor() {
           h("p", { class: "muted tiny", style: "margin-top:8px" }, "A PNG with a see-through background. It is trimmed and centred automatically. Shown on the wheel and at the top of the product page.")),
         imgInput)),
     h("div", { class: "card sect" },
+      h("h3", {}, "Picture levels & contrast"),
+      h("p", { class: "muted tiny" }, "Fine-tune how this product's pictures look in the shop (wheel, colours and extra photos). The picture files are not changed, so you can always reset. Double-click a slider to reset just that one."),
+      h("div", { class: "adj-row" }, advPrev,
+        h("div", { class: "adj-sliders" },
+          slider("Black point", "bk", 0, 90, 1, (v) => v + "%", "Pixels darker than this become pure black"),
+          slider("White point", "wh", 10, 100, 1, (v) => v + "%", "Pixels brighter than this become pure white"),
+          slider("Midtones", "g", 0.3, 3, 0.05, (v) => Number(v).toFixed(2), "Above 1 brightens the midtones, below 1 darkens them"),
+          slider("Contrast", "c", 0.3, 2.5, 0.05, (v) => Number(v).toFixed(2) + "×", "1 = unchanged"))),
+      h("div", { class: "row-end" },
+        h("button", { class: "btn small ghost", type: "button", onclick: () => { Object.assign(adj, NEUTRAL); setSDirty(); renderPEditor(); renderPList(); } }, "Reset to original"))),
+    h("div", { class: "card sect" },
       h("h3", {}, "Sizes"),
       h("p", { class: "muted tiny" }, "Name them anything (S, M, 42, One size…). Switch one off to hide it for now. No sizes at all = nothing to pick."),
       ...sizeRows,
@@ -652,6 +685,7 @@ function renderPEditor() {
     h("div", { class: "row-end" },
       h("button", { class: "btn danger", type: "button", onclick: () => removeProduct(selP) }, "Delete this product"),
       h("span", {})));
+  fx(imgPrev, adj); fx(advPrev, adj);
 }
 function removeProduct(i) {
   const p = products[i];
@@ -701,7 +735,8 @@ async function saveShop() {
   $("#save").disabled = true; $("#saveMsg").textContent = "Saving…";
   try {
     const body = products.map((p) => ({ id: p.id, name: p.name.trim(), price: p.price, blurb: (p.blurb || "").trim(), on: p.on, track: p.track, img: p.img, photos: p.photos,
-      sizes: p.sizes.map((s) => ({ id: s.id, name: s.name.trim(), on: s.on })), colors: p.colors.map((c) => ({ id: c.id, name: c.name.trim(), hex: c.hex || "#cccccc", on: c.on, ...(c.img ? { img: c.img } : {}) })) }));
+      sizes: p.sizes.map((s) => ({ id: s.id, name: s.name.trim(), on: s.on })), colors: p.colors.map((c) => ({ id: c.id, name: c.name.trim(), hex: c.hex || "#cccccc", on: c.on, ...(c.img ? { img: c.img } : {}) })),
+      ...(p.adjust && !isNeutral(p.adjust) ? { adjust: norm(p.adjust) } : {}) }));
     const out = await api("/api/shop", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ products: body, stock: stockTouched }) });
     const now = shopMediaOf(out.shop);
     for (const u of savedShopMedia) if (!now.has(u)) fetch(u, { method: "DELETE", headers: { authorization: "Bearer " + token } }).catch(() => {});
