@@ -2,6 +2,7 @@
 // Everything is kept here until "Save and publish"; the picture/video uploads go straight to the Worker.
 import { API_BASE } from "../api.js";
 import { fx, isNeutral, norm, NEUTRAL } from "../shop/adjust.js?v=1";
+import { renderOverview, renderFinances, DEFAULT_FIN, ordersCsv, download, dayKey } from "./finance.js?v=1";
 
 const $ = (s, r = document) => r.querySelector(s);
 const TOKEN_KEY = "pm-admin-token";
@@ -521,7 +522,7 @@ const fmtDkk = (n) => Number(n || 0).toLocaleString("da-DK") + " DKK";
 function renderPList() {
   const ul = $("#prodList");
   ul.replaceChildren(...(products.length ? products.map((p, i) => h("li", { class: "app-row" + (i === selP ? " on" : "") + (p.on ? "" : " off"), onclick: () => { selP = i; renderPList(); renderPEditor(); } },
-    fx(h("span", { class: "pthumb", style: p.img ? `background-image:url('${resS(p.img).replace(/'/g, "%27")}')` : "" }), p.adjust),
+    h("span", { class: "pthumb", style: p.img ? `background-image:url('${resS(p.img).replace(/'/g, "%27")}')` : "" }),
     h("span", { class: "nm" }, p.name || "Untitled", h("small", {}, `${fmtDkk(p.price)} · ${p.on ? "on sale" : "off"}`)),
     h("span", { class: "arrows" },
       h("button", { type: "button", title: "Move up", disabled: i === 0, onclick: (e) => { e.stopPropagation(); moveP(i, -1); } }, "▲"),
@@ -542,27 +543,6 @@ function renderPEditor() {
 
   // main picture
   const imgPrev = h("span", { class: "bigthumb", style: p.img ? `background-image:url('${resS(p.img).replace(/'/g, "%27")}')` : "" }, p.img ? null : "?");
-  // levels + contrast (never changes the files: the shop draws the pictures through a filter)
-  const adj = (p.adjust = { ...NEUTRAL, ...(p.adjust || {}) });
-  const advPrev = h("span", { class: "bigthumb adjprev", style: p.img ? `background-image:url('${resS(p.img).replace(/'/g, "%27")}')` : "" }, p.img ? null : "?");
-  const sliderVals = [];
-  const refreshFx = () => {
-    fx(imgPrev, adj); fx(advPrev, adj);
-    ed.querySelectorAll(".tile img").forEach((im) => fx(im, adj));
-    const row = $("#prodList .app-row.on .pthumb"); if (row) fx(row, adj);
-    sliderVals.forEach((f) => f());
-  };
-  const slider = (label, key, min, max, step, show, hint) => {
-    const val = h("span", { class: "val" });
-    const upd = () => { val.textContent = show(adj[key]); }; upd(); sliderVals.push(upd);
-    const inp = h("input", { type: "range", min, max, step, value: adj[key], "aria-label": label, oninput: (e) => {
-      let v = Number(e.target.value);
-      if (key === "bk" && v > adj.wh - 5) { v = adj.wh - 5; e.target.value = v; }
-      if (key === "wh" && v < adj.bk + 5) { v = adj.bk + 5; e.target.value = v; }
-      adj[key] = v; refreshFx(); setSDirty();
-    }, ondblclick: (e) => { e.target.value = NEUTRAL[key]; adj[key] = NEUTRAL[key]; refreshFx(); setSDirty(); } });
-    return h("label", { class: "sl", title: hint }, h("span", { class: "sln" }, label), inp, val);
-  };
   const imgInput = h("input", { type: "file", accept: "image/*", hidden: true, onchange: async (e) => {
     const f = e.target.files[0]; e.target.value = ""; if (!f) return;
     busy++; updateBar();
@@ -627,15 +607,45 @@ function renderPEditor() {
     }
   } });
   const addTile = h("div", { class: "addtile", onclick: () => photoInput.click() }, "+ Add photos");
-  function drawPhotos() {
-    grid.replaceChildren(...p.photos.map((m, i, all) => h("div", { class: "tile" },
-      fx(h("img", { src: resS(m.thumb), alt: "", loading: "lazy" }), adj),
-      h("div", { class: "tools" },
-        h("button", { type: "button", title: "Earlier", disabled: i === 0, onclick: () => { [all[i - 1], all[i]] = [all[i], all[i - 1]]; setSDirty(); drawPhotos(); } }, "◀"),
-        h("button", { type: "button", class: "x", title: "Remove", onclick: () => { all.splice(i, 1); setSDirty(); drawPhotos(); } }, "✕"),
-        h("button", { type: "button", title: "Later", disabled: i === all.length - 1, onclick: () => { [all[i + 1], all[i]] = [all[i], all[i + 1]]; setSDirty(); drawPhotos(); } }, "▶")))), addTile);
+  let selPh = -1;                                                      // the photo whose levels are being adjusted
+  const adjBox = h("div", { class: "adjbox" });
+  function drawAdj() {
+    const m = p.photos[selPh];
+    if (!m) { adjBox.replaceChildren(h("p", { class: "muted tiny" }, "Tap a photo to adjust its levels and contrast. The file itself is not changed.")); return; }
+    const a = (m.adjust = { ...NEUTRAL, ...(m.adjust || {}) }), vals = [];
+    const prev = fx(h("img", { class: "adjprev-img", src: resS(m.src), alt: "" }), a);
+    const refresh = () => { fx(prev, a); fx(grid.querySelectorAll(".tile")[selPh]?.querySelector("img"), a); vals.forEach((f) => f()); };
+    const slider = (label, key, min, max, step, show, hint) => {
+      const val = h("span", { class: "val" }), upd = () => { val.textContent = show(a[key]); }; upd(); vals.push(upd);
+      const inp = h("input", { type: "range", min, max, step, value: a[key], "aria-label": label, oninput: (e) => {
+        let v = Number(e.target.value);
+        if (key === "bk" && v > a.wh - 5) { v = a.wh - 5; e.target.value = v; }
+        if (key === "wh" && v < a.bk + 5) { v = a.bk + 5; e.target.value = v; }
+        a[key] = v; refresh(); setSDirty();
+      }, ondblclick: (e) => { e.target.value = NEUTRAL[key]; a[key] = NEUTRAL[key]; refresh(); setSDirty(); } });
+      return h("label", { class: "sl", title: hint }, h("span", { class: "sln" }, label), inp, val);
+    };
+    adjBox.replaceChildren(
+      h("h4", {}, `Photo ${selPh + 1}: levels & contrast`),
+      h("div", { class: "adj-row" }, h("div", { class: "adjprev" }, prev),
+        h("div", { class: "adj-sliders" },
+          slider("Black point", "bk", 0, 90, 1, (v) => v + "%", "Pixels darker than this become pure black"),
+          slider("White point", "wh", 10, 100, 1, (v) => v + "%", "Pixels brighter than this become pure white"),
+          slider("Midtones", "g", 0.3, 3, 0.05, (v) => Number(v).toFixed(2), "Above 1 brightens the midtones, below 1 darkens them"),
+          slider("Contrast", "c", 0.3, 2.5, 0.05, (v) => Number(v).toFixed(2) + "×", "1 = unchanged"))),
+      h("div", { class: "row-end" },
+        h("button", { class: "btn small ghost", type: "button", onclick: () => { Object.assign(a, NEUTRAL); setSDirty(); drawPhotos(); drawAdj(); } }, "Reset this photo"),
+        h("button", { class: "btn small ghost", type: "button", onclick: () => { selPh = -1; drawPhotos(); drawAdj(); } }, "Done")));
   }
-  drawPhotos();
+  function drawPhotos() {
+    grid.replaceChildren(...p.photos.map((m, i, all) => h("div", { class: "tile" + (i === selPh ? " sel" : ""), title: "Tap to adjust levels and contrast", onclick: (e) => { if (e.target.closest(".tools")) return; selPh = i; drawPhotos(); drawAdj(); } },
+      fx(h("img", { src: resS(m.thumb), alt: "", loading: "lazy" }), m.adjust),
+      h("div", { class: "tools" },
+        h("button", { type: "button", title: "Earlier", disabled: i === 0, onclick: () => { [all[i - 1], all[i]] = [all[i], all[i - 1]]; if (selPh === i) selPh = i - 1; else if (selPh === i - 1) selPh = i; setSDirty(); drawPhotos(); drawAdj(); } }, "◀"),
+        h("button", { type: "button", class: "x", title: "Remove", onclick: () => { all.splice(i, 1); if (selPh >= all.length) selPh = -1; setSDirty(); drawPhotos(); drawAdj(); } }, "✕"),
+        h("button", { type: "button", title: "Later", disabled: i === all.length - 1, onclick: () => { [all[i + 1], all[i]] = [all[i], all[i + 1]]; if (selPh === i) selPh = i + 1; else if (selPh === i + 1) selPh = i; setSDirty(); drawPhotos(); drawAdj(); } }, "▶")))), addTile);
+  }
+  drawPhotos(); drawAdj();
 
   const trackSw = sw(p.track, (v) => { p.track = v; setSDirty(); renderStock(); }, "Count the stock");
   ed.replaceChildren(
@@ -652,17 +662,6 @@ function renderPEditor() {
         h("div", {}, h("button", { class: "btn", type: "button", onclick: () => imgInput.click() }, p.img ? "Change picture" : "Upload picture"),
           h("p", { class: "muted tiny", style: "margin-top:8px" }, "A PNG with a see-through background. It is trimmed and centred automatically. Shown on the wheel and at the top of the product page.")),
         imgInput)),
-    h("div", { class: "card sect" },
-      h("h3", {}, "Picture levels & contrast"),
-      h("p", { class: "muted tiny" }, "Fine-tune how this product's pictures look in the shop (wheel, colours and extra photos). The picture files are not changed, so you can always reset. Double-click a slider to reset just that one."),
-      h("div", { class: "adj-row" }, advPrev,
-        h("div", { class: "adj-sliders" },
-          slider("Black point", "bk", 0, 90, 1, (v) => v + "%", "Pixels darker than this become pure black"),
-          slider("White point", "wh", 10, 100, 1, (v) => v + "%", "Pixels brighter than this become pure white"),
-          slider("Midtones", "g", 0.3, 3, 0.05, (v) => Number(v).toFixed(2), "Above 1 brightens the midtones, below 1 darkens them"),
-          slider("Contrast", "c", 0.3, 2.5, 0.05, (v) => Number(v).toFixed(2) + "×", "1 = unchanged"))),
-      h("div", { class: "row-end" },
-        h("button", { class: "btn small ghost", type: "button", onclick: () => { Object.assign(adj, NEUTRAL); setSDirty(); renderPEditor(); renderPList(); } }, "Reset to original"))),
     h("div", { class: "card sect" },
       h("h3", {}, "Sizes"),
       h("p", { class: "muted tiny" }, "Name them anything (S, M, 42, One size…). Switch one off to hide it for now. No sizes at all = nothing to pick."),
@@ -681,11 +680,10 @@ function renderPEditor() {
     h("div", { class: "card sect" },
       h("h3", {}, "More photos"),
       h("p", { class: "muted tiny" }, "Shown as small pictures on the product page; tapping one opens it full size. Pictures are resized automatically."),
-      grid, photoInput),
+      grid, adjBox, photoInput),
     h("div", { class: "row-end" },
       h("button", { class: "btn danger", type: "button", onclick: () => removeProduct(selP) }, "Delete this product"),
       h("span", {})));
-  fx(imgPrev, adj); fx(advPrev, adj);
 }
 function removeProduct(i) {
   const p = products[i];
@@ -734,9 +732,9 @@ async function saveShop() {
   }
   $("#save").disabled = true; $("#saveMsg").textContent = "Saving…";
   try {
-    const body = products.map((p) => ({ id: p.id, name: p.name.trim(), price: p.price, blurb: (p.blurb || "").trim(), on: p.on, track: p.track, img: p.img, photos: p.photos,
-      sizes: p.sizes.map((s) => ({ id: s.id, name: s.name.trim(), on: s.on })), colors: p.colors.map((c) => ({ id: c.id, name: c.name.trim(), hex: c.hex || "#cccccc", on: c.on, ...(c.img ? { img: c.img } : {}) })),
-      ...(p.adjust && !isNeutral(p.adjust) ? { adjust: norm(p.adjust) } : {}) }));
+    const body = products.map((p) => ({ id: p.id, name: p.name.trim(), price: p.price, blurb: (p.blurb || "").trim(), on: p.on, track: p.track, img: p.img,
+      photos: p.photos.map((m) => { const { adjust, ...rest } = m; return adjust && !isNeutral(adjust) ? { ...rest, adjust: norm(adjust) } : rest; }),
+      sizes: p.sizes.map((s) => ({ id: s.id, name: s.name.trim(), on: s.on })), colors: p.colors.map((c) => ({ id: c.id, name: c.name.trim(), hex: c.hex || "#cccccc", on: c.on, ...(c.img ? { img: c.img } : {}) })), }));
     const out = await api("/api/shop", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ products: body, stock: stockTouched }) });
     const now = shopMediaOf(out.shop);
     for (const u of savedShopMedia) if (!now.has(u)) fetch(u, { method: "DELETE", headers: { authorization: "Bearer " + token } }).catch(() => {});
@@ -774,8 +772,70 @@ async function deleteItem(it, kind) {
     list.splice(list.indexOf(it), 1); setCounts(); renderInbox();
   } catch (e) { toast(e.message, true); }
 }
+/* ---------- finances: the overview, costs, expenses and budget under Orders ---------- */
+let ordSub = "overview";                    // "overview" | "list" | "finances"
+let fin = DEFAULT_FIN(), finLoaded = false, finSaving = false;
+const finState = { range: "30d", dirty: false };
+const ordFilter = { status: "all", q: "" };
+function mergeFin(f) {
+  const d = DEFAULT_FIN(); f = f || {};
+  return { settings: { ...d.settings, ...(f.settings || {}) }, costs: { ...(f.costs || {}) }, expenses: Array.isArray(f.expenses) ? f.expenses.map((e) => ({ ...e })) : [], budget: { ...d.budget, ...(f.budget || {}) } };
+}
+async function loadFinance() {
+  if (finLoaded) return;
+  try { const j = await api("/api/finance"); fin = mergeFin(j.finance); finLoaded = true; finState.dirty = false; if (view === "orders") renderInbox(); }
+  catch (e) { if (e.message !== "Logged out") toast("Finances: " + e.message, true); }
+}
+async function saveFinance() {
+  finSaving = true; renderInbox();
+  try { const j = await api("/api/finance", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ finance: fin }) }); fin = mergeFin(j.finance); finState.dirty = false; toast("Saved: finances updated."); }
+  catch (e) { toast(e.message, true); }
+  finally { finSaving = false; renderInbox(); }
+}
+const STATUS_FILTERS = [["all", "All"], ["paid", "Paid"], ["awaiting", "Awaiting payment"], ["lost", "Not completed"], ["new", "New (not handled)"], ["done", "Handled"]];
+function filteredOrders() {
+  const q = ordFilter.q.trim().toLowerCase();
+  return inbox.orders.filter((o) => {
+    const st = ordFilter.status;
+    if (st === "paid" && !o.paid) return false;
+    if (st === "awaiting" && !(o.status === "pending" && !o.paid)) return false;
+    if (st === "lost" && !(!o.paid && (o.status === "expired" || o.status === "cancelled"))) return false;
+    if (st === "new" && o.done) return false;
+    if (st === "done" && !o.done) return false;
+    return !q || [o.name, o.email, o.product, o.color, o.size, o.city, o.country, o.phone].some((v) => String(v || "").toLowerCase().includes(q));
+  });
+}
+function drawOrdersSub() {
+  const sub = $("#inboxSub");
+  const tab = (id, label) => h("button", { type: "button", class: "subtab" + (ordSub === id ? " on" : ""), onclick: () => { ordSub = id; renderInbox(); } }, label);
+  const kids = [h("div", { class: "subtabs" }, tab("overview", "Overview"), tab("list", "Orders"), tab("finances", "Finances"))];
+  if (ordSub === "list") {
+    const q = h("input", { type: "search", id: "ordQ", placeholder: "Search name, email, product…", value: ordFilter.q, "aria-label": "Search orders", oninput: (e) => { ordFilter.q = e.target.value; renderInbox(); const n = $("#ordQ"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); } });
+    const st = h("select", { class: "sel", "aria-label": "Filter orders", onchange: (e) => { ordFilter.status = e.target.value; renderInbox(); } }, ...STATUS_FILTERS.map(([v, l]) => h("option", { value: v, selected: v === ordFilter.status }, l)));
+    kids.push(h("div", { class: "ordfilter" }, st, q, h("button", { class: "btn small", type: "button", onclick: () => download("orders-" + dayKey(new Date()) + ".csv", ordersCsv(inbox.orders, fin)) }, "Export CSV")));
+  }
+  sub.replaceChildren(...kids);
+}
+function renderFinPane() {
+  $("#inboxList").hidden = true; $("#inboxNote").hidden = true; $("#inboxTitle").textContent = ordSub === "finances" ? "Finances" : "Orders overview";
+  const pane = $("#finPane"); pane.hidden = false;
+  if (!finLoaded) { pane.replaceChildren(h("div", { class: "card empty-note muted" }, "Loading…")); return; }
+  const onChange = (structural) => {
+    finState.dirty = true;
+    if (structural) return renderInbox();
+    const bar = pane.querySelector(".fin-bar"); if (bar) { bar.querySelector("span").textContent = "Unsaved changes"; const b = bar.querySelector("button"); b.disabled = false; b.classList.add("primary"); }
+  };
+  pane.replaceChildren(ordSub === "finances"
+    ? renderFinances(h, { fin, products, state: finState, onChange, onSave: saveFinance, saving: finSaving })
+    : renderOverview(h, { orders: inbox.orders, fin, state: finState, rerender: renderInbox }));
+}
 function renderInbox() {
-  const orders = view === "orders", list = orders ? inbox.orders : inbox.inquiries;
+  const orders = view === "orders";
+  $("#inboxSub").hidden = !orders;
+  if (orders && ordSub !== "list") { drawOrdersSub(); renderFinPane(); return; }
+  $("#finPane").hidden = true; $("#inboxList").hidden = false; $("#inboxNote").hidden = false;
+  if (orders) drawOrdersSub();
+  const list = orders ? filteredOrders() : inbox.inquiries;
   $("#inboxTitle").textContent = orders ? "Orders" : "Inquiries";
   $("#inboxNote").textContent = orders
     ? (inbox.payments && !inbox.webhook
@@ -811,7 +871,7 @@ function renderInbox() {
         h("span", { class: "when" }, fmt(it.at))),
       h("div", { class: "body" }, it.message),
       acts);
-  }) : [h("div", { class: "card empty-note muted" }, orders ? "No orders yet." : "No inquiries yet.")]));
+  }) : [h("div", { class: "card empty-note muted" }, orders ? (inbox.orders.length ? "No orders match this filter." : "No orders yet.") : "No inquiries yet.")]));
 }
 function setView(v) {
   view = v;
@@ -819,7 +879,7 @@ function setView(v) {
   const edit = v === "apps" || v === "shop";
   $("#admin").hidden = v !== "apps"; $("#shopAdmin").hidden = v !== "shop"; $("#saveBar").hidden = !edit; $("#inbox").hidden = edit;
   updateBar();
-  if (!edit) { renderInbox(); loadInbox(); }
+  if (!edit) { renderInbox(); loadInbox(); if (v === "orders") loadFinance(); }
 }
 document.querySelectorAll("#tabsbar button").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
 $("#inboxRefresh").addEventListener("click", loadInbox);

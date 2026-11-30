@@ -65,7 +65,7 @@ let mode = "ring";            // "ring" | "opening" | "product" | "closing"
 const els = products.map((p, i) => {
   const b = document.createElement("button");
   b.type = "button"; b.className = "item"; b.setAttribute("aria-label", p.name + ", " + fmt(p.price));
-  const im = new Image(); im.alt = ""; im.decoding = "async"; im.draggable = false; im.src = p.img; fx(im, p.adjust);
+  const im = new Image(); im.alt = ""; im.decoding = "async"; im.draggable = false; im.src = p.img;
   b.append(im);
   wheel.append(b);
   b.addEventListener("click", () => { sfx("tock"); openProduct(i); });
@@ -174,7 +174,7 @@ function stockFor(p, sid, cid) {
   return best;
 }
 const chosenColor = () => onColors(prod).find((c) => c.id === color);
-const gallery = (p) => [{ src: p.img, thumb: p.img, alt: p.name }, ...onColors(p).filter((c) => c.img).map((c) => ({ src: c.img, thumb: c.img, alt: p.name + ", " + c.name })), ...(p.photos || []).map((m) => ({ src: m.src, thumb: m.thumb || m.src, alt: m.alt || p.name }))];
+const gallery = (p) => [{ src: p.img, thumb: p.img, alt: p.name }, ...onColors(p).filter((c) => c.img).map((c) => ({ src: c.img, thumb: c.img, alt: p.name + ", " + c.name })), ...(p.photos || []).map((m) => ({ src: m.src, thumb: m.thumb || m.src, alt: m.alt || p.name, adjust: m.adjust }))];
 const heroSrc = () => chosenColor()?.img || prod.img;
 
 function showProduct(p) {
@@ -182,12 +182,12 @@ function showProduct(p) {
   $("#pp-title").textContent = p.name;
   $("#pp-price").textContent = fmt(p.price);
   const blurb = $("#pp-blurb"); blurb.textContent = p.blurb || ""; blurb.hidden = !p.blurb;
-  heroImg.src = p.img; heroImg.alt = p.name; fx(heroImg, p.adjust);
+  heroImg.src = p.img; heroImg.alt = p.name;
   const g = gallery(p);
   thumbsEl.hidden = g.length < 2;
   thumbsEl.replaceChildren(...g.map((m, k) => {
     const b = document.createElement("button"); b.type = "button"; b.className = "thumb"; b.setAttribute("aria-label", "Photo " + (k + 1) + " of " + g.length);
-    const im = new Image(); im.src = m.thumb; im.alt = ""; im.loading = "lazy"; im.decoding = "async"; im.draggable = false; fx(im, p.adjust);
+    const im = new Image(); im.src = m.thumb; im.alt = ""; im.loading = "lazy"; im.decoding = "async"; im.draggable = false; fx(im, m.adjust);
     b.append(im); b.addEventListener("click", () => openLb(k));
     return b;
   }));
@@ -241,7 +241,7 @@ let lbList = [], lbI = 0, lbX = null;
 const lbOpen = () => !lb.hidden;
 function showLb(i) {
   lbI = (i + lbList.length) % lbList.length;
-  lbImg.src = lbList[lbI].src; lbImg.alt = lbList[lbI].alt || ""; fx(lbImg, prod?.adjust);
+  lbImg.src = lbList[lbI].src; lbImg.alt = lbList[lbI].alt || ""; fx(lbImg, lbList[lbI].adjust);
   $("#lb-count").textContent = lbList.length > 1 ? `${lbI + 1} / ${lbList.length}` : "";
   $("#lb-prev").hidden = $("#lb-next").hidden = lbList.length < 2;
 }
