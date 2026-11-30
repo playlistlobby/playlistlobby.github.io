@@ -180,11 +180,13 @@ const gallery = (p) => [{ src: p.img, thumb: p.img, alt: p.name }, ...onColors(p
 const heroSrc = () => chosenColor()?.img || prod.img;
 
 function showProduct(p) {
-  prod = p; size = ""; color = "";
+  prod = p; size = "";
+  const oc = onColors(p);
+  color = oc.length === 1 && stockFor(p, "", oc[0].id) > 0 ? oc[0].id : "";      // only one colour: it is already chosen (no "pick a colour first")
   $("#pp-title").textContent = p.name;
   $("#pp-price").textContent = fmt(p.price);
   const blurb = $("#pp-blurb"); blurb.textContent = p.blurb || ""; blurb.hidden = !p.blurb;
-  heroImg.src = p.img; heroImg.alt = p.name;
+  heroImg.src = heroSrc(); heroImg.alt = p.name;
   const g = gallery(p);
   thumbsEl.hidden = g.length < 2;
   thumbsEl.replaceChildren(...g.map((m, k) => {
