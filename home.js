@@ -240,6 +240,10 @@ fitSky(); addEventListener("resize", fitSky);
 
 /* the trailer plays behind everything (muted + inline so every browser allows autoplay); with reduced motion it stays on its first picture */
 if (bgvid) {
+  const START = 11;                                                      // every visit (and refresh) starts 11 seconds in; the loop itself is unchanged (it still goes round from the beginning)
+  const seekStart = () => { try { if (bgvid.duration > START) bgvid.currentTime = START; } catch { /* not seekable yet */ } };
+  if (bgvid.readyState >= 1) seekStart(); else bgvid.addEventListener("loadedmetadata", seekStart, { once: true });
+  addEventListener("pageshow", (e) => { if (e.persisted) { seekStart(); if (!reduce) bgvid.play().catch(() => {}); } });   // coming back with the browser's back button counts as entering too
   if (reduce) bgvid.removeAttribute("autoplay");
   else bgvid.play().catch(() => { /* autoplay blocked: the poster picture stays */ });
 }
