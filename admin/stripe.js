@@ -27,6 +27,18 @@ export function renderStripe(h, { data, err, busy, range, onRange, onRefresh }) 
     kpi("Stripe fees", kr(T.fees, cur), T.gross ? ((T.fees / T.gross) * 100).toFixed(1) + "% of revenue" : ""),
     kpi("Refunded", kr(T.refunded, cur), "", T.refunded ? "neg" : ""),
     kpi("Net to you", kr(T.net, cur), "after fees and refunds", "good")));
+  // when the money arrives: what is available now, and the pending money by the day it becomes available (the same list as Stripe's Balances page)
+  const longDay = (iso) => { try { return new Date(iso + "T12:00:00").toLocaleDateString([], { dateStyle: "long" }); } catch { return iso; } };
+  if (D.balance) {
+    const days = D.incoming?.days || [], availNow = sum(D.balance.available, cur);
+    parts.push(h("div", { class: "card sect" }, h("h3", {}, "When the money arrives"),
+      h("table", { class: "tbl" }, h("thead", {}, h("tr", {}, h("th", {}, "Payments type"), h("th", { class: "r" }, "Amount"))),
+        h("tbody", {},
+          h("tr", { class: "sum" }, h("td", {}, "Incoming"), h("td", { class: "r" }, kr(days.length ? D.incoming.total : sum(D.balance.pending, cur), cur))),
+          ...days.map((d) => h("tr", {}, h("td", { class: "sub" }, longDay(d.date)), h("td", { class: "r" }, kr(d.amount, d.currency)))),
+          h("tr", { class: "sum" }, h("td", {}, "Available now"), h("td", { class: "r good" }, kr(availNow, cur))))),
+      h("p", { class: "muted tiny" }, "Incoming is money Stripe is still holding; each day is when it becomes available (and, with automatic payouts, goes to your bank). It covers all the money in the Stripe account, from every site." + (D.incoming && !D.incoming.complete ? " The days add up to a little less than the pending balance: a few older payments are not itemised here." : ""))));
+  }
   const sites = D.sites || [];
   parts.push(h("div", { class: "card sect" }, h("h3", {}, "Money by site"),
     sites.length ? h("table", { class: "tbl" }, h("thead", {}, h("tr", {}, h("th", {}, "Site"), h("th", { class: "r" }, "Payments"), h("th", { class: "r" }, "Revenue"), h("th", { class: "r" }, "Fees"), h("th", { class: "r" }, "Net"))),
