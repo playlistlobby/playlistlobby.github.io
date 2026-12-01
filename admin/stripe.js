@@ -39,11 +39,22 @@ export function renderStripe(h, { data, err, busy, range, onRange, onRefresh }) 
           h("tr", { class: "sum" }, h("td", {}, "Available now"), h("td", { class: "r good" }, kr(availNow, cur))))),
       h("p", { class: "muted tiny" }, "Incoming is money Stripe is still holding; each day is when it becomes available (and, with automatic payouts, goes to your bank). It covers all the money in the Stripe account, from every site." + (D.incoming && !D.incoming.complete ? " The days add up to a little less than the pending balance: a few older payments are not itemised here." : ""))));
   }
+  // instant payouts: Stripe lists "instant_available" in the balance only for accounts that may use them
+  if (D.instant) {
+    const ia = sum(D.instant.available, cur), fee = Math.ceil(ia * 0.01), usable = D.instant.eligible && ia > 0;
+    parts.push(h("div", { class: "card sect" }, h("h3", {}, "Instant payout"),
+      h("p", {}, D.instant.eligible ? h("span", { class: "tag ok" }, "AVAILABLE") : h("span", { class: "tag" }, "NOT AVAILABLE"), " ",
+        D.instant.eligible
+          ? (usable ? `You can pay out ${kr(ia, cur)} right now, usually arriving within about 30 minutes. Stripe's fee is about 1% (roughly ${kr(fee, cur)}, check the exact fee in Stripe).` : "Instant payouts are switched on for your account, but there is nothing to pay out instantly right now.")
+          : "Your Stripe account can't do instant payouts yet. Stripe decides this per account (newer accounts usually need some history first, and in Denmark it pays out to a debit card)."),
+      h("p", { class: "muted tiny" }, D.instant.eligible ? "Make the payout in Stripe (Balances > Pay out); this page only shows the status and never moves money. " : "To ask or check, see Stripe's Balances page, or ask Stripe support. ",
+        h("a", { href: "https://dashboard.stripe.com/balance/overview", target: "_blank", rel: "noopener" }, "Open Balances ↗"))));
+  }
     const notes = [D.tests?.count ? `${D.tests.count} test payment${D.tests.count === 1 ? "" : "s"} (${kr(D.tests.gross, cur)}) are not counted.` : "", D.hiddenSites?.length ? `Payments from ${D.hiddenSites.join(", ")} are left out of the revenue, fees and payments below; the balance and payouts include all the money in the Stripe account.` : "", D.truncated ? "Very many payments: only the newest ones are included." : ""].filter(Boolean);
   if (notes.length) parts.push(h("p", { class: "muted tiny" }, notes.join(" ")));
   parts.push(h("div", { class: "card sect" }, h("h3", {}, "Payouts to your bank"),
     (D.payouts || []).length ? h("table", { class: "tbl" }, h("thead", {}, h("tr", {}, h("th", {}, "Arrives"), h("th", {}, "Status"), h("th", { class: "r" }, "Amount"))),
-      h("tbody", {}, ...D.payouts.map((p) => h("tr", {}, h("td", {}, day(p.arrival || p.created)), h("td", {}, PAYOUT[p.status] || p.status), h("td", { class: "r" }, kr(p.amount, p.currency))))))
+      h("tbody", {}, ...D.payouts.map((p) => h("tr", {}, h("td", {}, day(p.arrival || p.created)), h("td", {}, PAYOUT[p.status] || p.status, p.method === "instant" ? " · instant" : ""), h("td", { class: "r" }, kr(p.amount, p.currency))))))
       : h("p", { class: "muted tiny" }, "No payouts yet.")));
   parts.push(h("div", { class: "card sect" }, h("h3", {}, "Latest payments"),
     (D.recent || []).length ? h("table", { class: "tbl" }, h("thead", {}, h("tr", {}, h("th", {}, "When"), h("th", {}, "Site"), h("th", {}, "What"), h("th", { class: "r" }, "Amount"))),

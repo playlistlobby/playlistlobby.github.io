@@ -3,7 +3,7 @@
 import { API_BASE } from "../api.js";
 import { fx, isNeutral, norm, NEUTRAL } from "../shop/adjust.js?v=2";
 import { renderOverview, renderFinances, DEFAULT_FIN, ordersCsv, download, dayKey } from "./finance.js?v=2";
-import { renderStripe } from "./stripe.js?v=4";
+import { renderStripe } from "./stripe.js?v=5";
 
 const $ = (s, r = document) => r.querySelector(s);
 const TOKEN_KEY = "pm-admin-token";
