@@ -493,7 +493,7 @@ function shopMediaOf(list) {
 }
 async function loadShop() {
   const j = await api("/api/shop");
-  products = (Array.isArray(j.shop) ? j.shop : JSON.parse(JSON.stringify(DEFAULT_SHOP))).map(normP);
+  products = (Array.isArray(j.shop) ? j.shop.filter((p) => !p.test && p.id !== "admin-test") : JSON.parse(JSON.stringify(DEFAULT_SHOP))).map(normP);      // (the admin-only test item is not part of the shop, so it is not edited or saved here)
   stockLive = j.stock || {}; stockTouched = {};
   shipping = Number.isFinite(Number(j.shipping)) ? Number(j.shipping) : 50; $("#shipFee").value = shipping;
   shippingNo = Number.isFinite(Number(j.shippingNorway)) ? Number(j.shippingNorway) : 150; $("#shipFeeNo").value = shippingNo;
