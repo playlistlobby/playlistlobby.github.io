@@ -26,6 +26,7 @@ const el = (tag, props = {}, ...kids) => {
 const svg = (d, w = 26) => { const n = document.createElementNS("http://www.w3.org/2000/svg", "svg"); n.setAttribute("viewBox", "0 0 24 24"); n.setAttribute("width", w); n.setAttribute("height", w); n.setAttribute("aria-hidden", "true"); n.innerHTML = d; return n; };
 const BASKET = '<path d="M3.2 8.6h17.6l-1.7 9.2a2 2 0 0 1-2 1.7H6.9a2 2 0 0 1-2-1.7Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 8.6 10.6 3.8M16 8.6 13.4 3.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M9 12.4v3.4M12 12.4v3.4M15 12.4v3.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>';
 
+const TEST_SHIPPING = 2;          // DKK: the admin-only test item (1 DKK) ships for 2, so the payment is above Stripe's 2.50 DKK minimum
 export function createCart({ products, fmt, sfx, apiBase, getStock, getShipping, getPayments, onRefresh }) {   // getShipping(country) -> the one fee of an order going there
   const onSizes = (p) => (p.sizes || []).filter((x) => x.on !== false), onColors = (p) => (p.colors || []).filter((x) => x.on !== false);
   const prodOf = (id) => products.find((p) => p.id === id);
@@ -47,7 +48,8 @@ export function createCart({ products, fmt, sfx, apiBase, getStock, getShipping,
   }
 
   const subtotal = () => lines.reduce((t, l) => t + prodOf(l.p).price * l.q, 0);
-  const shipping = () => (lines.length ? Math.max(0, Math.round(Number(getShipping(country)) || 0)) : 0);
+  const isTest = () => lines.some((l) => prodOf(l.p)?.test);
+  const shipping = () => (!lines.length ? 0 : isTest() ? TEST_SHIPPING : Math.max(0, Math.round(Number(getShipping(country)) || 0)));
   const total = () => subtotal() + shipping();
   const count = () => lines.reduce((t, l) => t + l.q, 0);
   const shipText = () => (shipping() > 0 ? fmt(shipping()) : "Free");
@@ -122,7 +124,8 @@ export function createCart({ products, fmt, sfx, apiBase, getStock, getShipping,
       try { order = { ...cleanOrder(v), items: lines.map((l) => ({ product: l.p, size: l.s, color: l.c, qty: l.q })) }; } catch (err) { sfx("no"); note(err.message); return; }
       sending = busy = true; submit.disabled = true; note(pay ? "One moment…" : "Sending…");
       try {
-        const r = await fetch(apiBase + "/api/order", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(order) });
+        let tok = ""; if (isTest()) { try { tok = localStorage.getItem("pm-admin-token") || ""; } catch { /* */ } }       // (only the admin-only test item needs the login)
+        const r = await fetch(apiBase + "/api/order", { method: "POST", headers: tok ? { "content-type": "application/json", authorization: "Bearer " + tok } : { "content-type": "application/json" }, body: JSON.stringify(order) });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.error ? j.error[0].toUpperCase() + j.error.slice(1) + "." : "Something went wrong. Try again in a moment.");
         if (j.checkout) { sfx("sent"); note("Taking you to the secure payment…"); location.href = j.checkout; return; }     // Stripe: the items are held for 30 minutes while the buyer pays

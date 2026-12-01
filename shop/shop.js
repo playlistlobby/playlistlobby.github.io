@@ -4,7 +4,7 @@
 //  - click a shirt: the others disappear, the shirt glides to the top of the screen and the product page zooms out into view
 //  - the product page: colour and size, its photos (tap one for the full size), then delivery details (see order.js)
 //  - the products come from the admin (Worker /api/shop: on/off, sizes, colours, stock); without them the built-in tee is shown
-import { createCart } from "./cart.js?v=3";
+import { createCart } from "./cart.js?v=4";
 import { API_BASE } from "../api.js";
 import { take } from "../early.js";
 import { sfx } from "../sounds.js";
@@ -18,10 +18,11 @@ const reduce = matchMedia("(prefers-reduced-motion:reduce)").matches;
 const fmt = (n) => n.toLocaleString("da-DK") + " DKK";            // 10.000 DKK
 const DEFAULT_SHOP = [{ id: "playlist-tee", name: "Playlist tee", price: 10000, on: true, track: false, img: "assets/tee-playlist3.webp", photos: [], colors: [],
   blurb: "A white cotton tee with the playlist logo in liquid glass on the chest.", sizes: ["S", "M", "L", "XL"].map((n) => ({ id: n.toLowerCase(), name: n, on: true })) }];
+const adminToken = () => { try { return localStorage.getItem("pm-admin-token") || ""; } catch { return ""; } };     // set when the admin is logged in on this browser: the Worker then also lists the admin-only test item
 async function loadShop() {
   try {
     const early = take("shop");                                 // the request that was started in the page head, if there is one
-    const j = await Promise.race([early || fetch(API_BASE + "/api/shop", { cache: "no-store" }).then((r) => r.json()), new Promise((_, no) => setTimeout(no, 2500))]);
+    const j = await Promise.race([early || fetch(API_BASE + "/api/shop", adminToken() ? { cache: "no-store", headers: { authorization: "Bearer " + adminToken() } } : { cache: "no-store" }).then((r) => r.json()), new Promise((_, no) => setTimeout(no, 2500))]);
     const ship = Number.isFinite(Number(j.shipping)) ? Number(j.shipping) : 50, shipNo = Number.isFinite(Number(j.shippingNorway)) ? Number(j.shippingNorway) : 150;          // one shipping fee for the whole order (the admin sets it; 50 DKK until then)
     if (Array.isArray(j.shop)) return { list: j.shop, stock: j.stock || {}, payments: !!j.payments, shipping: ship, shippingNorway: shipNo };
     if (j && "payments" in j) return { list: DEFAULT_SHOP, stock: {}, payments: !!j.payments, shipping: ship, shippingNorway: shipNo };

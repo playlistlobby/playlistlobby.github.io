@@ -234,3 +234,6 @@ table.stock input{width:76px;padding:6px 8px;border-radius:8px;border:1px solid 
 .shipbox .numin .lbl{flex:none;min-width:92px;font:700 12px var(--font);color:var(--muted)}
 
 .ono{display:inline-block;margin-right:8px;padding:2px 8px;border-radius:999px;background:#2f4f86;color:#fff;font:700 13px var(--font);letter-spacing:.02em;vertical-align:1px;font-variant-numeric:tabular-nums}
+
+.tag.test{background:#7a3fb0;color:#fff;border-color:#7a3fb0}
+.mailbad{color:#b3261e;font-weight:700}

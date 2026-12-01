@@ -27,6 +27,7 @@ function h(tag, props = {}, ...kids) {
 /* ---------- state ---------- */
 let token = "";
 try { token = sessionStorage.getItem(TOKEN_KEY) || ""; } catch { /* no storage */ }
+if (token) { try { localStorage.setItem(TOKEN_KEY, token); } catch { /* */ } }       // (the shop page reads it, to show the admin-only test item)
 let apps = [];                 // the working copy
 let savedMedia = new Set();    // media addresses of the last saved version (to clean up what is no longer used)
 let sel = -1;                  // selected app (-2 = the page text)
@@ -271,7 +272,7 @@ function mediaOf(list) {
 
 /* ---------- views ---------- */
 function showLogin(msg = "") {
-  token = ""; try { sessionStorage.removeItem(TOKEN_KEY); } catch { /* */ }
+  token = ""; try { sessionStorage.removeItem(TOKEN_KEY); localStorage.removeItem(TOKEN_KEY); } catch { /* */ }
   $("#login").hidden = false; $("#admin").hidden = true; $("#saveBar").hidden = true; $("#barRight").hidden = true; $("#tabsbar").hidden = true; $("#inbox").hidden = true; $("#shopAdmin").hidden = true; view = "apps";
   $("#loginErr").textContent = msg; $("#pw").value = "";
 }
@@ -773,6 +774,15 @@ async function markItem(it, done) {
     it.done = done; setCounts(); renderInbox();
   } catch (e) { toast(e.message, true); }
 }
+async function resendMail(it, btn) {
+  if (!confirm("Send the order confirmation to " + it.email + (it.mail?.ok ? " again?" : "?"))) return;
+  btn.disabled = true; btn.textContent = "Sending...";
+  try {
+    await api("/api/inbox/" + encodeURIComponent(it.key) + "/mail", { method: "POST" });
+    it.mail = { ok: true, at: new Date().toISOString() }; toast("Confirmation mail sent to " + it.email);
+  } catch (e) { it.mail = { ok: false, at: new Date().toISOString(), error: e.message }; toast("Could not send: " + e.message, true); }
+  renderInbox();
+}
 async function deleteItem(it, kind) {
   if (!confirm("Delete this " + (kind === "ord" ? "order" : "inquiry") + " for good?")) return;
   try {
@@ -824,7 +834,7 @@ function drawOrdersSub() {
   if (ordSub === "list") {
     const q = h("input", { type: "search", id: "ordQ", placeholder: "Search order number, name, email, product…", value: ordFilter.q, "aria-label": "Search orders", oninput: (e) => { ordFilter.q = e.target.value; renderInbox(); const n = $("#ordQ"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); } });
     const st = h("select", { class: "sel", "aria-label": "Filter orders", onchange: (e) => { ordFilter.status = e.target.value; renderInbox(); } }, ...STATUS_FILTERS.map(([v, l]) => h("option", { value: v, selected: v === ordFilter.status }, l)));
-    kids.push(h("div", { class: "ordfilter" }, st, q, h("button", { class: "btn small", type: "button", onclick: () => download("orders-" + dayKey(new Date()) + ".csv", ordersCsv(inbox.orders, fin)) }, "Export CSV")));
+    kids.push(h("div", { class: "ordfilter" }, st, q, h("button", { class: "btn small", type: "button", onclick: () => download("orders-" + dayKey(new Date()) + ".csv", ordersCsv(inbox.orders.filter((o) => !o.test), fin)) }, "Export CSV")));
   }
   sub.replaceChildren(...kids);
 }
@@ -839,7 +849,7 @@ function renderFinPane() {
   };
   pane.replaceChildren(ordSub === "finances"
     ? renderFinances(h, { fin, products, state: finState, onChange, onSave: saveFinance, saving: finSaving })
-    : renderOverview(h, { orders: inbox.orders, fin, state: finState, rerender: renderInbox }));
+    : renderOverview(h, { orders: inbox.orders.filter((o) => !o.test), fin, state: finState, rerender: renderInbox }));
 }
 function renderInbox() {
   const orders = view === "orders";
@@ -861,11 +871,12 @@ function renderInbox() {
       h("button", { class: "btn small ghost", type: "button", onclick: () => markItem(it, !it.done) }, it.done ? "Mark as new" : (orders ? "Mark as handled" : "Mark as read")),
       h("button", { class: "btn small danger", type: "button", onclick: () => deleteItem(it, orders ? "ord" : "inq") }, "Delete"));
     if (orders) {
+      if (it.paid && inbox.mail !== false) acts.prepend(h("button", { class: "btn small ghost", type: "button", onclick: (ev) => resendMail(it, ev.currentTarget) }, it.mail?.ok ? "Resend confirmation" : "Send confirmation"));
       const row = (k, v) => [h("dt", {}, k), h("dd", {}, v)];
       return h("div", { class: "card msg" + (it.done ? " done" : "") },
         h("div", { class: "top" },
           h("span", { class: "who" }, it.no ? h("span", { class: "ono", title: "Order number" }, "#" + it.no) : null, it.name),
-          h("span", {}, h("span", { class: "tag" + (it.done ? "" : " new") }, it.done ? "HANDLED" : "NEW"), " ", h("span", { class: "tag" + (it.paid ? " ok" : "") }, it.paid ? "PAID" : it.status === "pending" ? "AWAITING PAYMENT" : it.status === "cancelled" || it.status === "expired" ? "NOT PAID" : "UNPAID")),
+          h("span", {}, h("span", { class: "tag" + (it.done ? "" : " new") }, it.done ? "HANDLED" : "NEW"), " ", it.test ? h("span", { class: "tag test" }, "TEST") : null, " ", h("span", { class: "tag" + (it.paid ? " ok" : "") }, it.paid ? "PAID" : it.status === "pending" ? "AWAITING PAYMENT" : it.status === "cancelled" || it.status === "expired" ? "NOT PAID" : "UNPAID")),
           h("span", { class: "when" }, fmt(it.at))),
         h("dl", { class: "grid" },
           ...(Array.isArray(it.items) && it.items.length
@@ -876,6 +887,7 @@ function renderInbox() {
           ...row("Phone", h("a", { href: "tel:" + it.phone.replace(/[^+0-9]/g, "") }, it.phone)),
           ...row("Address", `${it.street}, ${it.zip} ${it.city}, ${it.country}`),
           ...(it.paid ? row("Payment", it.intent ? h("a", { href: "https://dashboard.stripe.com/payments/" + encodeURIComponent(it.intent), target: "_blank", rel: "noopener" }, `${Number((it.amount ?? it.price * 100) / 100).toLocaleString("da-DK")} ${it.currency} · open in Stripe`) : "Paid") : []),
+          ...(it.paid && inbox.mail !== false ? row("Confirmation", it.mail?.ok ? "✉ Sent " + fmt(it.mail.at) : it.mail ? h("span", { class: "mailbad" }, "✉ Failed: " + (it.mail.error || "unknown error")) : "✉ Not sent yet") : []),
           ...(it.late ? row("Note", "Paid after the item was released: check that it is still in stock.") : [])),
         acts);
     }
@@ -905,7 +917,7 @@ $("#loginForm").addEventListener("submit", async (e) => {
   const b = $("#loginBtn"); b.disabled = true; $("#loginErr").textContent = "";
   try {
     const j = await api("/api/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: $("#pw").value }) });
-    token = j.token; try { sessionStorage.setItem(TOKEN_KEY, token); } catch { /* */ }
+    token = j.token; try { sessionStorage.setItem(TOKEN_KEY, token); localStorage.setItem(TOKEN_KEY, token); } catch { /* */ }
     await showAdmin();
   } catch (err) { $("#loginErr").textContent = err.message; }
   finally { b.disabled = false; }
