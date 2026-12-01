@@ -27,7 +27,7 @@ const svg = (d, w = 26) => { const n = document.createElementNS("http://www.w3.o
 const BASKET = '<path d="M3.2 8.6h17.6l-1.7 9.2a2 2 0 0 1-2 1.7H6.9a2 2 0 0 1-2-1.7Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 8.6 10.6 3.8M16 8.6 13.4 3.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M9 12.4v3.4M12 12.4v3.4M15 12.4v3.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>';
 
 const TEST_SHIPPING = 2;          // DKK: the admin-only test item (1 DKK) ships for 2, so the payment is above Stripe's 2.50 DKK minimum
-export function createCart({ products, fmt, sfx, apiBase, getStock, getShipping, getPayments, onRefresh }) {   // getShipping(country) -> the one fee of an order going there
+export function createCart({ products, fmt, sfx, apiBase, getStock, getShipping, getShipTime, getPayments, onRefresh }) {   // getShipping(country) -> the one fee of an order going there
   const onSizes = (p) => (p.sizes || []).filter((x) => x.on !== false), onColors = (p) => (p.colors || []).filter((x) => x.on !== false);
   const prodOf = (id) => products.find((p) => p.id === id);
   const stockOf = (p, s, c) => (p.track ? Number(getStock()[`${p.id}|${s || "x"}|${c || "x"}`]) || 0 : Infinity);
@@ -67,6 +67,10 @@ export function createCart({ products, fmt, sfx, apiBase, getStock, getShipping,
   addEventListener("keydown", (e) => { if (isOpen && e.key === "Escape") { e.stopImmediatePropagation(); e.preventDefault(); sfx("tock"); close(); btn.focus(); } }, true);   // (before the shop closes its product page)
   addEventListener("pageshow", (e) => { if (e.persisted) { busy = false; render(); } });                                      // "back" from Stripe
 
+  /** the admin's note under a piece (e.g. a longer delivery time), in the colour the admin picked */
+  const noteOf = (p, cls = "cl-note") => (p.note && p.note.on && p.note.text ? el("p", { class: cls, style: /^#[0-9a-f]{6}$/i.test(p.note.color || "") ? "color:" + p.note.color : "" }, p.note.text) : null);
+  /** the one delivery time of the shop (the admin can switch it off) */
+  const etaOf = () => { const t = getShipTime && getShipTime(); return t && t.on !== false && t.text ? el("p", { class: "cart-eta" }, "Estimated delivery time: ", el("b", {}, t.text)) : null; };
   const thumbOf = (l) => { const p = prodOf(l.p), c = onColors(p).find((x) => x.id === l.c); return (c && c.img) || p.img; };
   const optText = (l) => { const p = prodOf(l.p), c = onColors(p).find((x) => x.id === l.c), s = onSizes(p).find((x) => x.id === l.s); return [c && c.name, s && "Size " + s.name].filter(Boolean).join(" · "); };
 
@@ -91,7 +95,8 @@ export function createCart({ products, fmt, sfx, apiBase, getStock, getShipping,
           el("div", { class: "cl-qty" },
             el("button", { type: "button", "aria-label": "One less", onclick: () => setQty(l, l.q - 1) }, "−"), el("span", { "aria-live": "polite" }, String(l.q)),
             el("button", { type: "button", "aria-label": "One more", onclick: () => setQty(l, l.q + 1) }, "+"))),
-        el("div", { class: "cl-price" }, el("b", {}, fmt(p.price * l.q)), el("button", { type: "button", class: "cl-x", "aria-label": "Remove " + p.name, onclick: () => remove(l) }, "Remove")));
+        el("div", { class: "cl-price" }, el("b", {}, fmt(p.price * l.q)), el("button", { type: "button", class: "cl-x", "aria-label": "Remove " + p.name, onclick: () => remove(l) }, "Remove")),
+        noteOf(p));
     });
     return [
       el("ul", { class: "cart-lines" }, rows),
@@ -99,6 +104,7 @@ export function createCart({ products, fmt, sfx, apiBase, getStock, getShipping,
         el("dt", {}, "Subtotal"), el("dd", {}, fmt(subtotal())),
         el("dt", {}, "Shipping", el("small", {}, (country === "Norway" ? "to Norway · " : "") + "one fee for the whole order")), el("dd", {}, shipText()),
         el("dt", { class: "tot" }, "Total"), el("dd", { class: "tot" }, fmt(total()))),
+      etaOf(),
       el("p", { class: "cart-eu" }, `We ship within the EU, and to Norway (${fmt(getShipping("Norway"))} shipping there).`),
       noteEl,
       el("button", { class: "gbtn go", type: "button", onclick: () => { sfx("tock"); view = "checkout"; render(); } }, `Checkout · ${fmt(total())}`),
@@ -150,6 +156,8 @@ export function createCart({ products, fmt, sfx, apiBase, getStock, getShipping,
         el("dt", {}, `${count()} ${count() === 1 ? "item" : "items"}`), el("dd", {}, fmt(subtotal())),
         el("dt", {}, "Shipping"), shipDd,
         el("dt", { class: "tot" }, "Total"), totDd),
+      ...lines.filter((l) => prodOf(l.p)?.note?.on && prodOf(l.p).note.text).map((l) => el("div", { class: "cart-note-line" }, el("b", {}, prodOf(l.p).name + (optText(l) ? " (" + optText(l) + ")" : "")), noteOf(prodOf(l.p), "cl-note"))),
+      etaOf(),
       notice,
       form,
     ];

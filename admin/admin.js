@@ -477,6 +477,7 @@ let selP = -1;                 // selected product
 let stockLive = {};            // "product|size|colour" -> count, as the shop has it
 let stockTouched = {};         // the counts changed here (only these are sent, so a sale made meanwhile is not overwritten)
 let savedShopMedia = new Set();
+let shipTime = { on: true, text: "7-10 days" };     // the delivery time shown in the cart and at checkout (the admin can switch it off or change it)
 let shipping = 50, shippingNo = 150;   // DKK: the one shipping fee of an order within the EU, and to Norway (the shop shows these until they are changed)
 const DEFAULT_SHOP = [{ id: "playlist-tee", name: "Playlist tee", price: 10000, on: true, track: false, img: "assets/tee-playlist3.webp", photos: [], colors: [],
   blurb: "A white cotton tee with the playlist logo in liquid glass on the chest.", sizes: ["S", "M", "L", "XL"].map((n) => ({ id: n.toLowerCase(), name: n, on: true })) }];
@@ -484,7 +485,7 @@ const resS = (u) => (/^https?:\/\//.test(u || "") ? u : "../shop/" + (u || ""));
 const rid = () => Math.random().toString(36).slice(2, 8);
 const skey = (p, sid, cid) => `${p.id}|${sid || "x"}|${cid || "x"}`;
 const stockOf = (p, sid, cid) => { const k = skey(p, sid, cid); return k in stockTouched ? stockTouched[k] : (stockLive[k] ?? 0); };
-const normP = (p) => ({ ...p, on: p.on !== false, track: !!p.track, blurb: p.blurb || "", photos: (p.photos || []).map((x) => ({ ...x })), sizes: (p.sizes || []).map((x) => ({ ...x, on: x.on !== false })), colors: (p.colors || []).map((x) => ({ ...x, on: x.on !== false })) });
+const normP = (p) => ({ ...p, note: { on: !!p.note?.on, text: p.note?.text || "", color: p.note?.color || "#c0392b" }, on: p.on !== false, track: !!p.track, blurb: p.blurb || "", photos: (p.photos || []).map((x) => ({ ...x })), sizes: (p.sizes || []).map((x) => ({ ...x, on: x.on !== false })), colors: (p.colors || []).map((x) => ({ ...x, on: x.on !== false })) });
 function shopMediaOf(list) {
   const s = new Set(), add = (u) => { if (typeof u === "string" && u.startsWith(MEDIA_PREFIX)) s.add(u); };
   for (const p of list) { add(p.img); (p.photos || []).forEach((m) => { add(m.src); add(m.thumb); }); (p.colors || []).forEach((c) => add(c.img)); }
@@ -496,8 +497,17 @@ async function loadShop() {
   stockLive = j.stock || {}; stockTouched = {};
   shipping = Number.isFinite(Number(j.shipping)) ? Number(j.shipping) : 50; $("#shipFee").value = shipping;
   shippingNo = Number.isFinite(Number(j.shippingNorway)) ? Number(j.shippingNorway) : 150; $("#shipFeeNo").value = shippingNo;
+  shipTime = { on: j.shipTime?.on !== false, text: j.shipTime?.text || "7-10 days" }; drawShipTime();
   savedShopMedia = shopMediaOf(Array.isArray(j.shop) ? products : []);
   selP = products.length ? 0 : -1;
+}
+/* the delivery time (one for the whole shop): a switch and the text */
+function drawShipTime() {
+  const box = $("#shipTimeBox"); if (!box) return;
+  box.replaceChildren(
+    h("div", { class: "switchrow" }, h("div", {}, h("h4", {}, "Delivery time"), h("p", { class: "muted tiny" }, "Shown in the cart and at checkout, for every order.")), sw(shipTime.on, (v) => { shipTime.on = v; setSDirty(); drawShipTime(); }, "Show the delivery time")),
+    shipTime.on ? h("label", { class: "f", style: "margin-top:8px" }, "Text", h("input", { type: "text", maxLength: 60, value: shipTime.text, placeholder: "7-10 days", oninput: (e) => { shipTime.text = e.target.value; setSDirty(); } })) : null,
+    shipTime.on ? h("p", { class: "muted tiny" }, `The shop shows: “Estimated delivery time: ${shipTime.text.trim() || "7-10 days"}”.`) : null);
 }
 
 /* a picture with a see-through background (PNG): trimmed to its content and centred on a square, so every product sits the same on the ring */
@@ -643,14 +653,44 @@ function renderPEditor() {
         h("button", { class: "btn small ghost", type: "button", onclick: () => { Object.assign(a, NEUTRAL); setSDirty(); drawPhotos(); drawAdj(); } }, "Reset this photo"),
         h("button", { class: "btn small ghost", type: "button", onclick: () => { selPh = -1; drawPhotos(); drawAdj(); } }, "Done")));
   }
+  let noClickUntil = 0, drag = null;
+  const tilesOf = () => [...grid.querySelectorAll(".tile[data-i]")];
   function drawPhotos() {
-    grid.replaceChildren(...p.photos.map((m, i, all) => h("div", { class: "tile" + (i === selPh ? " sel" : ""), title: "Tap to adjust levels, contrast and colour", onclick: (e) => { if (e.target.closest(".tools")) return; selPh = i; drawPhotos(); drawAdj(); } },
-      fx(h("img", { src: resS(m.thumb), alt: "", loading: "lazy" }), m.adjust),
+    grid.replaceChildren(...p.photos.map((m, i, all) => h("div", { class: "tile" + (i === selPh ? " sel" : ""), "data-i": String(i), title: "Drag to change the order. Tap to adjust levels, contrast and colour", onclick: (e) => { if (e.target.closest(".tools") || Date.now() < noClickUntil) return; selPh = i; drawPhotos(); drawAdj(); } },
+      fx(h("img", { src: resS(m.thumb), alt: "", loading: "lazy", draggable: false }), m.adjust),
+      h("span", { class: "badge" }, String(i + 1)),
+      h("span", { class: "grip", "aria-hidden": "true" }, "⠿"),
       h("div", { class: "tools" },
-        h("button", { type: "button", title: "Earlier", disabled: i === 0, onclick: () => { [all[i - 1], all[i]] = [all[i], all[i - 1]]; if (selPh === i) selPh = i - 1; else if (selPh === i - 1) selPh = i; setSDirty(); drawPhotos(); drawAdj(); } }, "◀"),
-        h("button", { type: "button", class: "x", title: "Remove", onclick: () => { all.splice(i, 1); if (selPh >= all.length) selPh = -1; setSDirty(); drawPhotos(); drawAdj(); } }, "✕"),
-        h("button", { type: "button", title: "Later", disabled: i === all.length - 1, onclick: () => { [all[i + 1], all[i]] = [all[i], all[i + 1]]; if (selPh === i) selPh = i + 1; else if (selPh === i + 1) selPh = i; setSDirty(); drawPhotos(); drawAdj(); } }, "▶")))), addTile);
+        h("button", { type: "button", class: "x", title: "Remove", onclick: () => { all.splice(i, 1); if (selPh >= all.length) selPh = -1; setSDirty(); drawPhotos(); drawAdj(); } }, "✕")))), addTile);
   }
+  // drag a picture to a new place (mouse or pen: from anywhere on it; touch: from the ⠿ grip, so the page still scrolls)
+  grid.addEventListener("pointerdown", (e) => {
+    const tile = e.target.closest(".tile[data-i]");
+    if (!tile || e.target.closest(".tools") || (e.pointerType === "mouse" && e.button !== 0)) return;
+    if (e.pointerType === "touch" && !e.target.closest(".grip")) return;
+    const r = tile.getBoundingClientRect();
+    drag = { tile, pid: e.pointerId, x: e.clientX, y: e.clientY, ox: e.clientX - r.left, oy: e.clientY - r.top, on: false };
+  });
+  grid.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.pid) return;
+    const t = drag.tile;
+    if (!drag.on) { if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 8) return; drag.on = true; try { t.setPointerCapture(e.pointerId); } catch { /* */ } t.classList.add("dragging"); }
+    e.preventDefault();
+    const follow = () => { t.style.transform = ""; const r = t.getBoundingClientRect(); t.style.transform = `translate(${e.clientX - drag.ox - r.left}px, ${e.clientY - drag.oy - r.top}px)`; };
+    follow();
+    const over = tilesOf().find((o) => { if (o === t) return false; const r = o.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; });
+    if (over) { if (over.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_PRECEDING) over.after(t); else over.before(t); follow(); }
+  });
+  const endDrag = (e) => {
+    if (!drag || e.pointerId !== drag.pid) return;
+    const d = drag; drag = null;
+    if (!d.on) return;
+    noClickUntil = Date.now() + 250;                                       // (the click that ends a drag is not a tap)
+    const order = tilesOf().map((x) => Number(x.dataset.i)), keep = p.photos[selPh], list = order.map((i) => p.photos[i]);
+    if (order.some((v, k) => v !== k)) { p.photos.splice(0, p.photos.length, ...list); selPh = keep ? p.photos.indexOf(keep) : -1; setSDirty(); }
+    drawPhotos(); drawAdj();
+  };
+  grid.addEventListener("pointerup", endDrag); grid.addEventListener("pointercancel", endDrag);
   drawPhotos(); drawAdj();
 
   const trackSw = sw(p.track, (v) => { p.track = v; setSDirty(); renderStock(); }, "Count the stock");
@@ -662,6 +702,7 @@ function renderPEditor() {
       h("label", { class: "f" }, "Name", h("input", { type: "text", value: p.name || "", maxLength: 60, placeholder: "Playlist tee", oninput: (e) => { p.name = e.target.value; edited(); } })),
       h("label", { class: "f" }, "Price (DKK)", h("input", { type: "text", inputMode: "numeric", value: String(p.price ?? ""), placeholder: "10000", oninput: (e) => { p.price = Math.round(Number(e.target.value.replace(/[^0-9]/g, ""))) || 0; edited(); } })),
       h("label", { class: "f" }, "Description", h("textarea", { style: "min-height:90px", maxLength: 600, placeholder: "Shown under the price on the product page.", value: p.blurb || "", oninput: (e) => { p.blurb = e.target.value; setSDirty(); } }))),
+    noteCard(p),
     h("div", { class: "card sect" },
       h("h3", {}, "Picture on the shop wheel"),
       h("div", { class: "icon-row" }, imgPrev,
@@ -685,11 +726,27 @@ function renderPEditor() {
       stockBox),
     h("div", { class: "card sect" },
       h("h3", {}, "More photos"),
-      h("p", { class: "muted tiny" }, "Shown as small pictures on the product page; tapping one opens it full size. Pictures are resized automatically."),
+      h("p", { class: "muted tiny" }, "Shown as small pictures on the product page; tapping one opens it full size. Drag a picture to change the order (the number is its place). Pictures are resized automatically."),
       grid, adjBox, photoInput),
     h("div", { class: "row-end" },
       h("button", { class: "btn danger", type: "button", onclick: () => removeProduct(selP) }, "Delete this product"),
       h("span", {})));
+}
+/** the note shown under this product in the cart and at checkout (e.g. a longer delivery time): switch, text, text colour */
+const NOTE_COLORS = [["Red", "#c0392b"], ["Orange", "#d9730d"], ["Blue", "#2a5db0"], ["Green", "#2e7d32"], ["Dark", "#222222"]];
+function noteCard(p) {
+  const n = p.note;
+  const prev = h("p", { class: "note-prev" });
+  const showPrev = () => { prev.textContent = n.text.trim() || "Your note will look like this."; prev.style.color = n.color; prev.style.opacity = n.text.trim() ? "1" : ".5"; };
+  const color = h("input", { type: "color", value: n.color, "aria-label": "Text colour", oninput: (e) => { n.color = e.target.value; showPrev(); setSDirty(); } });
+  const swatches = NOTE_COLORS.map(([name, hex]) => h("button", { type: "button", class: "swatch", title: name, style: `background:${hex}`, onclick: () => { n.color = hex; color.value = hex; showPrev(); setSDirty(); } }));
+  showPrev();
+  return h("div", { class: "card sect" },
+    h("div", { class: "switchrow" }, h("div", {}, h("h3", {}, "Note at checkout"), h("p", { class: "muted tiny" }, "A short message shown under this piece in the cart and at checkout, for example a longer delivery time.")), sw(n.on, (v) => { n.on = v; setSDirty(); renderPEditor(); }, "Show a note")),
+    n.on ? h("div", {},
+      h("label", { class: "f", style: "margin-top:8px" }, "Note", h("textarea", { style: "min-height:70px", maxLength: 240, placeholder: "Longer delivery time on this piece: +1 week, we are waiting for the blanks.", value: n.text, oninput: (e) => { n.text = e.target.value; showPrev(); setSDirty(); } })),
+      h("div", { class: "note-colors" }, h("span", { class: "muted tiny" }, "Text colour"), color, ...swatches),
+      prev) : null);
 }
 function removeProduct(i) {
   const p = products[i];
@@ -740,15 +797,16 @@ async function saveShop() {
   }
   $("#save").disabled = true; $("#saveMsg").textContent = "Saving…";
   try {
-    const body = products.map((p) => ({ id: p.id, name: p.name.trim(), price: p.price, blurb: (p.blurb || "").trim(), on: p.on, track: p.track, img: p.img,
+    const body = products.map((p) => ({ id: p.id, name: p.name.trim(), price: p.price, blurb: (p.blurb || "").trim(), on: p.on, track: p.track, img: p.img, ...(p.note && (p.note.on || p.note.text.trim()) ? { note: { on: !!p.note.on && !!p.note.text.trim(), text: p.note.text.trim(), color: p.note.color } } : {}),
       photos: p.photos.map((m) => { const { adjust, ...rest } = m; return adjust && !isNeutral(adjust) ? { ...rest, adjust: norm(adjust) } : rest; }),
       sizes: p.sizes.map((s) => ({ id: s.id, name: s.name.trim(), on: s.on })), colors: p.colors.map((c) => ({ id: c.id, name: c.name.trim(), hex: c.hex || "#cccccc", on: c.on, ...(c.img ? { img: c.img } : {}) })), }));
-    const out = await api("/api/shop", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ products: body, stock: stockTouched, shipping, shippingNorway: shippingNo }) });
+    const out = await api("/api/shop", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ products: body, stock: stockTouched, shipping, shippingNorway: shippingNo, shipTime: { on: shipTime.on, text: shipTime.text.trim() || "7-10 days" } }) });
     const now = shopMediaOf(out.shop);
     for (const u of savedShopMedia) if (!now.has(u)) fetch(u, { method: "DELETE", headers: { authorization: "Bearer " + token } }).catch(() => {});
     savedShopMedia = now; stockLive = out.stock || {}; stockTouched = {};
     if (Number.isFinite(Number(out.shipping))) { shipping = Number(out.shipping); $("#shipFee").value = shipping; }
     if (Number.isFinite(Number(out.shippingNorway))) { shippingNo = Number(out.shippingNorway); $("#shipFeeNo").value = shippingNo; }
+    if (out.shipTime) { shipTime = { on: out.shipTime.on !== false, text: out.shipTime.text || "7-10 days" }; drawShipTime(); }
     setSDirty(false); renderPEditor();
     $("#saveMsg").textContent = "Saved. The shop is updated.";
     toast("Saved: the shop is updated.");

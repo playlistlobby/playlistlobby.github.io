@@ -237,3 +237,14 @@ table.stock input{width:76px;padding:6px 8px;border-radius:8px;border:1px solid 
 
 .tag.test{background:#7a3fb0;color:#fff;border-color:#7a3fb0}
 .mailbad{color:#b3261e;font-weight:700}
+
+.tile .tools{justify-content:flex-end}
+.tile{user-select:none;-webkit-user-select:none}
+.tile .grip{position:absolute;top:4px;right:5px;padding:0 5px;border-radius:5px;background:rgba(0,0,0,.55);color:#fff;font-size:15px;line-height:20px;cursor:grab;touch-action:none}
+.tile.dragging{z-index:20;cursor:grabbing;opacity:.92;box-shadow:0 10px 26px rgba(0,0,0,.35);transition:none;outline:3px solid #3b6cff}
+.shiptimebox{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
+.shiptimebox h4{margin:0}
+.note-colors{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:10px}
+.note-colors input[type=color]{width:36px;height:30px;padding:0;border:1px solid var(--line);border-radius:8px;background:none;cursor:pointer}
+.note-colors .swatch{width:24px;height:24px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px var(--line);cursor:pointer}
+.note-prev{margin-top:10px;padding:8px 10px;border-radius:10px;background:#fff;border:1px dashed var(--line);font:600 13px/1.4 var(--font)}

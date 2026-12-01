@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#dce7f1">
 <link rel="icon" href="data:,">
 <title>admin · playlist.mag</title>
-<link rel="stylesheet" href="admin.css?v=14">
+<link rel="stylesheet" href="admin.css?v=15">
 </head>
 <body>
 
@@ -67,6 +67,7 @@
       <p class="muted tiny">One fee per order, however many items are in it. It is shown in the cart and added at checkout. Orders can be placed from EU countries and Norway; Norway has its own fee.</p>
       <label class="numin" for="shipFee"><span class="lbl">Within the EU</span><input id="shipFee" type="number" min="0" max="1000" step="1" inputmode="numeric" placeholder="50"><em>DKK</em></label>
       <label class="numin" for="shipFeeNo"><span class="lbl">To Norway</span><input id="shipFeeNo" type="number" min="0" max="1000" step="1" inputmode="numeric" placeholder="150"><em>DKK</em></label>
+      <div id="shipTimeBox" class="shiptimebox"></div>
     </div>
   </aside>
   <section class="editor" id="prodEditor"></section>
@@ -88,6 +89,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script type="module" src="admin.js?v=22"></script>
+<script type="module" src="admin.js?v=23"></script>
 </body>
 </html>
