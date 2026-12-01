@@ -3,6 +3,7 @@
 import { API_BASE } from "../api.js";
 import { fx, isNeutral, norm, NEUTRAL } from "../shop/adjust.js?v=2";
 import { renderOverview, renderFinances, DEFAULT_FIN, ordersCsv, download, dayKey } from "./finance.js?v=2";
+import { renderStripe } from "./stripe.js?v=1";
 
 const $ = (s, r = document) => r.querySelector(s);
 const TOKEN_KEY = "pm-admin-token";
@@ -909,8 +910,23 @@ function renderFinPane() {
     ? renderFinances(h, { fin, products, state: finState, onChange, onSave: saveFinance, saving: finSaving })
     : renderOverview(h, { orders: inbox.orders.filter((o) => !o.test), fin, state: finState, rerender: renderInbox }));
 }
+/* ---------- the Stripe tab (read-only) ---------- */
+let stripeData = null, stripeErr = "", stripeBusy = false, stripeRange = "30d";
+async function loadStripe(fresh) {
+  if (stripeBusy) return;
+  stripeBusy = true; stripeErr = ""; if (view === "stripe") renderInbox();
+  try { stripeData = await api(`/api/stripe/summary?range=${stripeRange}${fresh ? "&fresh=1" : ""}`); }
+  catch (e) { if (e.message === "Logged out") { stripeBusy = false; return; } stripeErr = e.message; stripeData = null; }
+  stripeBusy = false; if (view === "stripe") renderInbox();
+}
+function renderStripePane() {
+  $("#inboxSub").hidden = true; $("#inboxList").hidden = true; $("#inboxNote").hidden = true; $("#inboxTitle").textContent = "Stripe";
+  const pane = $("#finPane"); pane.hidden = false;
+  pane.replaceChildren(renderStripe(h, { data: stripeData && stripeData.range === stripeRange ? stripeData : null, err: stripeErr, busy: stripeBusy, range: stripeRange, onRange: (r) => { stripeRange = r; loadStripe(false); }, onRefresh: () => loadStripe(true) }));
+}
 function renderInbox() {
   const orders = view === "orders";
+  if (view === "stripe") { renderStripePane(); return; }
   $("#inboxSub").hidden = !orders;
   if (orders && ordSub !== "list") { drawOrdersSub(); renderFinPane(); return; }
   $("#finPane").hidden = true; $("#inboxList").hidden = false; $("#inboxNote").hidden = false;
@@ -964,10 +980,10 @@ function setView(v) {
   const edit = v === "apps" || v === "shop";
   $("#admin").hidden = v !== "apps"; $("#shopAdmin").hidden = v !== "shop"; $("#saveBar").hidden = !edit; $("#inbox").hidden = edit;
   updateBar();
-  if (!edit) { renderInbox(); loadInbox(); if (v === "orders") loadFinance(); }
+  if (!edit) { renderInbox(); if (v === "stripe") loadStripe(false); else loadInbox(); if (v === "orders") loadFinance(); }
 }
 document.querySelectorAll("#tabsbar button").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
-$("#inboxRefresh").addEventListener("click", loadInbox);
+$("#inboxRefresh").addEventListener("click", () => (view === "stripe" ? loadStripe(true) : loadInbox()));
 
 /* ---------- login / logout ---------- */
 $("#loginForm").addEventListener("submit", async (e) => {

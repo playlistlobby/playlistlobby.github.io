@@ -248,3 +248,9 @@ table.stock input{width:76px;padding:6px 8px;border-radius:8px;border:1px solid 
 .note-colors input[type=color]{width:36px;height:30px;padding:0;border:1px solid var(--line);border-radius:8px;background:none;cursor:pointer}
 .note-colors .swatch{width:24px;height:24px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px var(--line);cursor:pointer}
 .note-prev{margin-top:10px;padding:8px 10px;border-radius:10px;background:#fff;border:1px dashed var(--line);font:600 13px/1.4 var(--font)}
+
+.fin,.fin>*{min-width:0}
+.fin .card.sect{overflow-x:auto}
+.fin .kpis{grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr))}
+.fin .tbl td,.fin .tbl th{white-space:nowrap}
+.fin .tbl td:nth-child(3){white-space:normal;min-width:140px}
