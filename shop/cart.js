@@ -126,7 +126,7 @@ export function createCart({ products, fmt, sfx, apiBase, getStock, getShipping,
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.error ? j.error[0].toUpperCase() + j.error.slice(1) + "." : "Something went wrong. Try again in a moment.");
         if (j.checkout) { sfx("sent"); note("Taking you to the secure payment…"); location.href = j.checkout; return; }     // Stripe: the items are held for 30 minutes while the buyer pays
-        sfx("sent"); lines = []; save(); doneMsg = "Thank you, your order request is in. Payments aren't switched on yet, so nothing was charged: we'll get in touch to finish it."; view = "done"; sending = busy = false; render();
+        sfx("sent"); lines = []; save(); doneMsg = `Thank you, your order request${j.order ? " (order #" + j.order + ")" : ""} is in. Payments aren't switched on yet, so nothing was charged: we'll get in touch to finish it.`; view = "done"; sending = busy = false; render();
       } catch (err) {
         sfx("no"); sending = busy = false; submit.disabled = false;
         note(err.message === "Failed to fetch" ? "Can't reach the shop right now. Try again in a moment." : err.message);

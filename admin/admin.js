@@ -2,7 +2,7 @@
 // Everything is kept here until "Save and publish"; the picture/video uploads go straight to the Worker.
 import { API_BASE } from "../api.js";
 import { fx, isNeutral, norm, NEUTRAL } from "../shop/adjust.js?v=2";
-import { renderOverview, renderFinances, DEFAULT_FIN, ordersCsv, download, dayKey } from "./finance.js?v=1";
+import { renderOverview, renderFinances, DEFAULT_FIN, ordersCsv, download, dayKey } from "./finance.js?v=2";
 
 const $ = (s, r = document) => r.querySelector(s);
 const TOKEN_KEY = "pm-admin-token";
@@ -811,7 +811,10 @@ function filteredOrders() {
     if (st === "lost" && !(!o.paid && (o.status === "expired" || o.status === "cancelled"))) return false;
     if (st === "new" && o.done) return false;
     if (st === "done" && !o.done) return false;
-    return !q || [o.name, o.email, o.product, o.color, o.size, o.city, o.country, o.phone].some((v) => String(v || "").toLowerCase().includes(q));
+    if (!q) return true;
+    const num = q.replace(/^(order|ord|no|nr)?\.?\s*#?\s*/, "");                   // "#1042", "1042", "order 1042" all find order 1042
+    if (/^\d+$/.test(num) && o.no != null && String(o.no).startsWith(num) && num.length >= 3) return true;
+    return [o.name, o.email, o.product, o.color, o.size, o.city, o.country, o.phone, o.no != null ? "#" + o.no : "", ...(Array.isArray(o.items) ? o.items.map((i) => i.product) : [])].some((v) => String(v || "").toLowerCase().includes(q));
   });
 }
 function drawOrdersSub() {
@@ -819,7 +822,7 @@ function drawOrdersSub() {
   const tab = (id, label) => h("button", { type: "button", class: "subtab" + (ordSub === id ? " on" : ""), onclick: () => { ordSub = id; renderInbox(); } }, label);
   const kids = [h("div", { class: "subtabs" }, tab("overview", "Overview"), tab("list", "Orders"), tab("finances", "Finances"))];
   if (ordSub === "list") {
-    const q = h("input", { type: "search", id: "ordQ", placeholder: "Search name, email, product…", value: ordFilter.q, "aria-label": "Search orders", oninput: (e) => { ordFilter.q = e.target.value; renderInbox(); const n = $("#ordQ"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); } });
+    const q = h("input", { type: "search", id: "ordQ", placeholder: "Search order number, name, email, product…", value: ordFilter.q, "aria-label": "Search orders", oninput: (e) => { ordFilter.q = e.target.value; renderInbox(); const n = $("#ordQ"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); } });
     const st = h("select", { class: "sel", "aria-label": "Filter orders", onchange: (e) => { ordFilter.status = e.target.value; renderInbox(); } }, ...STATUS_FILTERS.map(([v, l]) => h("option", { value: v, selected: v === ordFilter.status }, l)));
     kids.push(h("div", { class: "ordfilter" }, st, q, h("button", { class: "btn small", type: "button", onclick: () => download("orders-" + dayKey(new Date()) + ".csv", ordersCsv(inbox.orders, fin)) }, "Export CSV")));
   }
@@ -861,7 +864,7 @@ function renderInbox() {
       const row = (k, v) => [h("dt", {}, k), h("dd", {}, v)];
       return h("div", { class: "card msg" + (it.done ? " done" : "") },
         h("div", { class: "top" },
-          h("span", { class: "who" }, it.name),
+          h("span", { class: "who" }, it.no ? h("span", { class: "ono", title: "Order number" }, "#" + it.no) : null, it.name),
           h("span", {}, h("span", { class: "tag" + (it.done ? "" : " new") }, it.done ? "HANDLED" : "NEW"), " ", h("span", { class: "tag" + (it.paid ? " ok" : "") }, it.paid ? "PAID" : it.status === "pending" ? "AWAITING PAYMENT" : it.status === "cancelled" || it.status === "expired" ? "NOT PAID" : "UNPAID")),
           h("span", { class: "when" }, fmt(it.at))),
         h("dl", { class: "grid" },

@@ -120,8 +120,8 @@ export function computeStats(orders, fin, range, now = new Date()) {
 const csvCell = (v) => { v = String(v ?? ""); return /[",\n;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
 export const toCsv = (rows) => "﻿" + rows.map((r) => r.map(csvCell).join(";")).join("\r\n");
 export function ordersCsv(orders, fin) {
-  const head = ["Date", "Status", "Paid", "Paid at", "Name", "Email", "Phone", "Street", "Zip", "City", "Country", "Items", "Shipping (buyer paid)", "Order total", "Paid amount (DKK)", "VAT", "Stripe fee (est.)", "Product cost", "Profit (est.)"];
-  const rows = orders.map((o) => { const m = o.paid ? orderMoney(o, fin) : null; return [o.at, o.status || "", o.paid ? "yes" : "no", o.paidAt || "", o.name, o.email, o.phone, o.street, o.zip, o.city, o.country, itemsOf(o).map((i) => `${i.qty || 1}x ${i.product}${i.color ? " " + i.color : ""}${i.size ? " " + i.size : ""}`).join(" + "), o.shipping ?? "", o.total ?? o.price, m ? m.gross.toFixed(2) : "", m ? m.vat.toFixed(2) : "", m ? m.fee.toFixed(2) : "", m ? m.cogs.toFixed(2) : "", m ? m.profit.toFixed(2) : ""]; });
+  const head = ["Order no", "Date", "Status", "Paid", "Paid at", "Name", "Email", "Phone", "Street", "Zip", "City", "Country", "Items", "Shipping (buyer paid)", "Order total", "Paid amount (DKK)", "VAT", "Stripe fee (est.)", "Product cost", "Profit (est.)"];
+  const rows = orders.map((o) => { const m = o.paid ? orderMoney(o, fin) : null; return [o.no != null ? o.no : "", o.at, o.status || "", o.paid ? "yes" : "no", o.paidAt || "", o.name, o.email, o.phone, o.street, o.zip, o.city, o.country, itemsOf(o).map((i) => `${i.qty || 1}x ${i.product}${i.color ? " " + i.color : ""}${i.size ? " " + i.size : ""}`).join(" + "), o.shipping ?? "", o.total ?? o.price, m ? m.gross.toFixed(2) : "", m ? m.vat.toFixed(2) : "", m ? m.fee.toFixed(2) : "", m ? m.cogs.toFixed(2) : "", m ? m.profit.toFixed(2) : ""]; });
   return toCsv([head, ...rows]);
 }
 export const expensesCsv = (fin) => toCsv([["Date", "Name", "Category", "Amount (DKK)"], ...fin.expenses.map((e) => [e.date, e.name, e.category, e.amount])]);

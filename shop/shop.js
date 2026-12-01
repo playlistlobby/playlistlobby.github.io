@@ -4,7 +4,7 @@
 //  - click a shirt: the others disappear, the shirt glides to the top of the screen and the product page zooms out into view
 //  - the product page: colour and size, its photos (tap one for the full size), then delivery details (see order.js)
 //  - the products come from the admin (Worker /api/shop: on/off, sizes, colours, stock); without them the built-in tee is shown
-import { createCart } from "./cart.js?v=2";
+import { createCart } from "./cart.js?v=3";
 import { API_BASE } from "../api.js";
 import { take } from "../early.js";
 import { sfx } from "../sounds.js";
@@ -279,7 +279,7 @@ function payBanner(text, bad) {
 }
 {
   const q = new URLSearchParams(location.search);
-  if (q.get("paid")) { cart.clear(); payBanner("Thank you! Your payment went through. A receipt is on its way to your email."); sfx("sent"); }
+  if (q.get("paid")) { cart.clear(); const no = /^\d{3,8}$/.test(q.get("no") || "") ? q.get("no") : ""; payBanner(`Thank you! Your payment went through${no ? ". Your order number is #" + no : ""}. A receipt is on its way to your email.`.replace(/\.\./, ".")); sfx("sent"); }
   else if (q.get("cancelled")) {
     payBanner("The payment was cancelled. Nothing was charged.", true);
     const o = q.get("o");
