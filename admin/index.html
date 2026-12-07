@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#dce7f1">
 <link rel="icon" href="data:,">
 <title>admin · playlist.mag</title>
-<link rel="stylesheet" href="admin.css?v=18">
+<link rel="stylesheet" href="admin.css?v=21">
 </head>
 <body>
 
@@ -21,11 +21,17 @@
 </header>
 
 <nav class="tabsbar" id="tabsbar" hidden aria-label="Admin sections">
-  <button type="button" data-view="apps" class="on">Apps</button>
-  <button type="button" data-view="shop">Shop</button>
-  <button type="button" data-view="orders">Orders <b id="nOrd" hidden></b></button>
-  <button type="button" data-view="stripe">Stripe</button>
-  <button type="button" data-view="inq">Inquiries <b id="nInq" hidden></b></button>
+  <div class="tgroup">
+    <button type="button" data-view="apps" class="on">Apps</button>
+    <button type="button" data-view="shop">Shop</button>
+  </div>
+  <div class="tgroup big">
+    <button type="button" data-view="orders">Orders <b id="nOrd" hidden></b></button>
+    <button type="button" data-view="stripe">Stripe</button>
+  </div>
+  <div class="tgroup">
+    <button type="button" data-view="inbox">Inbox <b id="nInq" hidden></b></button>
+  </div>
 </nav>
 
 <!-- login -->
@@ -74,7 +80,7 @@
   <section class="editor" id="prodEditor"></section>
 </main>
 
-<!-- orders and inquiries from the site -->
+<!-- orders, the Stripe tab and the mail inbox -->
 <main class="inbox" id="inbox" hidden>
   <div class="inbox-head"><h2 id="inboxTitle">Orders</h2><button class="btn small" id="inboxRefresh" type="button">Refresh</button></div>
   <div id="inboxSub" hidden></div>
@@ -90,6 +96,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script type="module" src="admin.js?v=29"></script>
+<script type="module" src="admin.js?v=30"></script>
 </body>
 </html>

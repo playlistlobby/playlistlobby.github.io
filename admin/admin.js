@@ -4,6 +4,9 @@ import { API_BASE } from "../api.js";
 import { fx, isNeutral, norm, NEUTRAL } from "../shop/adjust.js?v=2";
 import { renderOverview, renderFinances, DEFAULT_FIN, ordersCsv, download, dayKey } from "./finance.js?v=2";
 import { renderStripe } from "./stripe.js?v=5";
+import { ordersToolbar, orderCards, todoCount } from "./orders.js?v=1";
+import { createMail } from "./mail.js?v=1";
+import { createChat, STAFF } from "./chat.js?v=1";
 
 const $ = (s, r = document) => r.querySelector(s);
 const TOKEN_KEY = "pm-admin-token";
@@ -274,7 +277,7 @@ function mediaOf(list) {
 /* ---------- views ---------- */
 function showLogin(msg = "") {
   token = ""; try { sessionStorage.removeItem(TOKEN_KEY); localStorage.removeItem(TOKEN_KEY); } catch { /* */ }
-  $("#login").hidden = false; $("#admin").hidden = true; $("#saveBar").hidden = true; $("#barRight").hidden = true; $("#tabsbar").hidden = true; $("#inbox").hidden = true; $("#shopAdmin").hidden = true; view = "apps";
+  $("#login").hidden = false; $("#admin").hidden = true; $("#saveBar").hidden = true; $("#barRight").hidden = true; $("#tabsbar").hidden = true; $("#inbox").hidden = true; chat.show(false); $("#shopAdmin").hidden = true; view = "apps";
   $("#loginErr").textContent = msg; $("#pw").value = "";
 }
 async function showAdmin() {
@@ -819,42 +822,33 @@ let view = "apps";
 let inbox = { inquiries: [], orders: [] };
 const fmt = (iso) => { try { return new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }); } catch { return iso; } };
 function setCounts() {
-  const n1 = inbox.orders.filter((o) => !o.done).length, n2 = inbox.inquiries.filter((o) => !o.done).length;
+  const n1 = todoCount(inbox.orders), n2 = mail.unread();
   const a = $("#nOrd"), b = $("#nInq");
   a.hidden = !n1; a.textContent = n1; b.hidden = !n2; b.textContent = n2;
 }
 async function loadInbox() {
   try { inbox = await api("/api/inbox"); } catch (e) { if (e.message !== "Logged out") toast(e.message, true); return; }
-  setCounts(); if (view !== "apps") renderInbox();
+  setCounts(); if (view !== "apps" && view !== "shop") renderInbox();
+  mail.load();                                                  // the shop's mailbox (customers' mails): for the Inbox tab and the "Thread" buttons on the orders
 }
-async function markItem(it, done) {
-  try {
-    await api("/api/inbox/" + encodeURIComponent(it.key), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ done }) });
-    it.done = done; setCounts(); renderInbox();
-  } catch (e) { toast(e.message, true); }
-}
-async function resendMail(it, btn) {
-  if (!confirm("Send the order confirmation to " + it.email + (it.mail?.ok ? " again?" : "?"))) return;
-  btn.disabled = true; btn.textContent = "Sending...";
-  try {
-    await api("/api/inbox/" + encodeURIComponent(it.key) + "/mail", { method: "POST" });
-    it.mail = { ok: true, at: new Date().toISOString() }; toast("Confirmation mail sent to " + it.email);
-  } catch (e) { it.mail = { ok: false, at: new Date().toISOString(), error: e.message }; toast("Could not send: " + e.message, true); }
-  renderInbox();
-}
-async function deleteItem(it, kind) {
-  if (!confirm("Delete this " + (kind === "ord" ? "order" : "inquiry") + " for good?")) return;
-  try {
-    await api("/api/inbox/" + encodeURIComponent(it.key), { method: "DELETE" });
-    const list = kind === "ord" ? inbox.orders : inbox.inquiries;
-    list.splice(list.indexOf(it), 1); setCounts(); renderInbox();
-  } catch (e) { toast(e.message, true); }
-}
+/* the pieces the order list, the inbox and the chat share */
+const ctx = {
+  h, api, toast, fmt, staffNames: STAFF,
+  get data() { return inbox; },
+  redraw: () => { setCounts(); renderInbox(); },
+  staff: () => chat.staff(), pickStaff: (n) => chat.pick(n),
+  mailFor: (email) => mail.forEmail(email), openMail: (row) => mail.openThread(row),
+  goInbox: () => { if (view !== "inbox") setView("inbox"); },
+  openOrder: (no) => { ordFilterReset(String(no)); },
+  onCount: () => setCounts(),
+};
+const mail = createMail(ctx);
+const chat = createChat({ h, api, toast });
+function ordFilterReset(q) { ordSub = "list"; setView("orders"); const i = $("#ordQ"); if (i) { i.value = "#" + q; i.dispatchEvent(new Event("input")); } }
 /* ---------- finances: the overview, costs, expenses and budget under Orders ---------- */
 let ordSub = "overview";                    // "overview" | "list" | "finances"
 let fin = DEFAULT_FIN(), finLoaded = false, finSaving = false;
 const finState = { range: "30d", dirty: false };
-const ordFilter = { status: "all", q: "" };
 function mergeFin(f) {
   const d = DEFAULT_FIN(); f = f || {};
   return { settings: { ...d.settings, ...(f.settings || {}) }, costs: { ...(f.costs || {}) }, expenses: Array.isArray(f.expenses) ? f.expenses.map((e) => ({ ...e })) : [], budget: { ...d.budget, ...(f.budget || {}) } };
@@ -870,31 +864,11 @@ async function saveFinance() {
   catch (e) { toast(e.message, true); }
   finally { finSaving = false; renderInbox(); }
 }
-const STATUS_FILTERS = [["all", "All"], ["paid", "Paid"], ["awaiting", "Awaiting payment"], ["lost", "Not completed"], ["new", "New (not handled)"], ["done", "Handled"]];
-function filteredOrders() {
-  const q = ordFilter.q.trim().toLowerCase();
-  return inbox.orders.filter((o) => {
-    const st = ordFilter.status;
-    if (st === "paid" && !o.paid) return false;
-    if (st === "awaiting" && !(o.status === "pending" && !o.paid)) return false;
-    if (st === "lost" && !(!o.paid && (o.status === "expired" || o.status === "cancelled"))) return false;
-    if (st === "new" && o.done) return false;
-    if (st === "done" && !o.done) return false;
-    if (!q) return true;
-    const num = q.replace(/^(order|ord|no|nr)?\.?\s*#?\s*/, "");                   // "#1042", "1042", "order 1042" all find order 1042
-    if (/^\d+$/.test(num) && o.no != null && String(o.no).startsWith(num) && num.length >= 3) return true;
-    return [o.name, o.email, o.product, o.color, o.size, o.city, o.country, o.phone, o.no != null ? "#" + o.no : "", ...(Array.isArray(o.items) ? o.items.map((i) => i.product) : [])].some((v) => String(v || "").toLowerCase().includes(q));
-  });
-}
 function drawOrdersSub() {
   const sub = $("#inboxSub");
   const tab = (id, label) => h("button", { type: "button", class: "subtab" + (ordSub === id ? " on" : ""), onclick: () => { ordSub = id; renderInbox(); } }, label);
   const kids = [h("div", { class: "subtabs" }, tab("overview", "Overview"), tab("list", "Orders"), tab("finances", "Finances"))];
-  if (ordSub === "list") {
-    const q = h("input", { type: "search", id: "ordQ", placeholder: "Search order number, name, email, product…", value: ordFilter.q, "aria-label": "Search orders", oninput: (e) => { ordFilter.q = e.target.value; renderInbox(); const n = $("#ordQ"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); } });
-    const st = h("select", { class: "sel", "aria-label": "Filter orders", onchange: (e) => { ordFilter.status = e.target.value; renderInbox(); } }, ...STATUS_FILTERS.map(([v, l]) => h("option", { value: v, selected: v === ordFilter.status }, l)));
-    kids.push(h("div", { class: "ordfilter" }, st, q, h("button", { class: "btn small", type: "button", onclick: () => download("orders-" + dayKey(new Date()) + ".csv", ordersCsv(inbox.orders.filter((o) => !o.test), fin)) }, "Export CSV")));
-  }
+  if (ordSub === "list") kids.push(...ordersToolbar(ctx).filter(Boolean), h("div", { class: "ordtools" }, h("button", { class: "btn small ghost", type: "button", onclick: () => download("orders-" + dayKey(new Date()) + ".csv", ordersCsv(inbox.orders.filter((o) => !o.test), fin)) }, "Export CSV")));
   sub.replaceChildren(...kids);
 }
 function renderFinPane() {
@@ -925,54 +899,21 @@ function renderStripePane() {
   pane.replaceChildren(renderStripe(h, { data: stripeData && stripeData.range === stripeRange ? stripeData : null, err: stripeErr, busy: stripeBusy, range: stripeRange, onRange: (r) => { stripeRange = r; loadStripe(false); }, onRefresh: () => loadStripe(true) }));
 }
 function renderInbox() {
-  const orders = view === "orders";
+  const orders = view === "orders", box = view === "inbox";
+  chat.show(orders);
   if (view === "stripe") { renderStripePane(); return; }
   $("#inboxSub").hidden = !orders;
   if (orders && ordSub !== "list") { drawOrdersSub(); renderFinPane(); return; }
-  $("#finPane").hidden = true; $("#inboxList").hidden = false; $("#inboxNote").hidden = false;
-  if (orders) drawOrdersSub();
-  const list = orders ? filteredOrders() : inbox.inquiries;
-  $("#inboxTitle").textContent = orders ? "Orders" : "Inquiries";
-  $("#inboxNote").textContent = orders
-    ? (inbox.payments && !inbox.webhook
-        ? "WARNING: card payments are on, but the webhook secret (STRIPE_WEBHOOK_SECRET) is not set on the Worker, so paid orders will NOT be marked as paid here. Check the payments in your Stripe dashboard until it is set."
-        : inbox.payments
-        ? "Orders from the shop, paid through Stripe. PAID = Stripe confirmed the payment, you can send it. AWAITING PAYMENT = the buyer is still on the payment page (the item is held for 30 minutes); NOT PAID = they left or it timed out."
-        : "Order requests from the shop. Payments are not switched on yet, so none of these are paid: contact the buyer to finish each one.")
-    : "Messages sent through the contact page (email address first, then the message).";
-  $("#inboxList").replaceChildren(...(list.length ? list.map((it) => {
-    const acts = h("div", { class: "acts" },
-      h("button", { class: "btn small ghost", type: "button", onclick: () => markItem(it, !it.done) }, it.done ? "Mark as new" : (orders ? "Mark as handled" : "Mark as read")),
-      h("button", { class: "btn small danger", type: "button", onclick: () => deleteItem(it, orders ? "ord" : "inq") }, "Delete"));
-    if (orders) {
-      if (it.paid && inbox.mail !== false) acts.prepend(h("button", { class: "btn small ghost", type: "button", onclick: (ev) => resendMail(it, ev.currentTarget) }, it.mail?.ok ? "Resend confirmation" : "Send confirmation"));
-      const row = (k, v) => [h("dt", {}, k), h("dd", {}, v)];
-      return h("div", { class: "card msg" + (it.done ? " done" : "") },
-        h("div", { class: "top" },
-          h("span", { class: "who" }, it.no ? h("span", { class: "ono", title: "Order number" }, "#" + it.no) : null, it.name),
-          h("span", {}, h("span", { class: "tag" + (it.done ? "" : " new") }, it.done ? "HANDLED" : "NEW"), " ", it.test ? h("span", { class: "tag test" }, "TEST") : null, " ", h("span", { class: "tag" + (it.paid ? " ok" : "") }, it.paid ? "PAID" : it.status === "pending" ? "AWAITING PAYMENT" : it.status === "cancelled" || it.status === "expired" ? "NOT PAID" : "UNPAID")),
-          h("span", { class: "when" }, fmt(it.at))),
-        h("dl", { class: "grid" },
-          ...(Array.isArray(it.items) && it.items.length
-            ? [...it.items.flatMap((i) => row(i.qty > 1 ? i.qty + " × item" : "Item", `${i.product}${i.color ? " · " + i.color : ""}${i.size ? " · size " + i.size : ""} · ${Number(i.price * i.qty).toLocaleString("da-DK")} ${it.currency}`)),
-               ...row("Shipping", `${Number(it.shipping || 0).toLocaleString("da-DK")} ${it.currency}`), ...row("Order total", `${Number(it.total ?? it.price).toLocaleString("da-DK")} ${it.currency}`)]
-            : row("Item", `${it.product}${it.color ? " · " + it.color : ""}${it.size ? " · size " + it.size : ""} · ${Number(it.price).toLocaleString("da-DK")} ${it.currency}`)),
-          ...row("Email", h("a", { href: "mailto:" + it.email }, it.email)),
-          ...row("Phone", h("a", { href: "tel:" + it.phone.replace(/[^+0-9]/g, "") }, it.phone)),
-          ...row("Address", `${it.street}, ${it.zip} ${it.city}, ${it.country}`),
-          ...(it.paid ? row("Payment", it.intent ? h("a", { href: "https://dashboard.stripe.com/payments/" + encodeURIComponent(it.intent), target: "_blank", rel: "noopener" }, `${Number((it.amount ?? it.price * 100) / 100).toLocaleString("da-DK")} ${it.currency} · open in Stripe`) : "Paid") : []),
-          ...(it.paid && inbox.mail !== false ? row("Confirmation", it.mail?.ok ? "✉ Sent " + fmt(it.mail.at) : it.mail ? h("span", { class: "mailbad" }, "✉ Failed: " + (it.mail.error || "unknown error")) : "✉ Not sent yet") : []),
-          ...(it.late ? row("Note", "Paid after the item was released: check that it is still in stock.") : [])),
-        acts);
-    }
-    return h("div", { class: "card msg" + (it.done ? " done" : "") },
-      h("div", { class: "top" },
-        h("span", { class: "who" }, h("a", { href: "mailto:" + it.email }, it.email)),
-        h("span", {}, h("span", { class: "tag" + (it.done ? "" : " new") }, it.done ? "READ" : "NEW")),
-        h("span", { class: "when" }, fmt(it.at))),
-      h("div", { class: "body" }, it.message),
-      acts);
-  }) : [h("div", { class: "card empty-note muted" }, orders ? (inbox.orders.length ? "No orders match this filter." : "No orders yet.") : "No inquiries yet.")]));
+  $("#finPane").hidden = true; $("#inboxList").hidden = false; $("#inboxNote").hidden = !orders;
+  if (box) { $("#inboxTitle").textContent = "Inbox"; $("#inboxList").replaceChildren(...mail.view()); return; }
+  drawOrdersSub();
+  $("#inboxTitle").textContent = "Orders";
+  $("#inboxNote").textContent = inbox.payments && !inbox.webhook
+    ? "WARNING: card payments are on, but the webhook secret (STRIPE_WEBHOOK_SECRET) is not set on the Worker, so paid orders will NOT be marked as paid here. Check the payments in your Stripe dashboard until it is set."
+    : inbox.payments
+    ? "Paid orders move Bought → Printed → Packed → Sent. Click a step on an order, or tick several and move them together. “Sent + mail” sends the customer the package number. Not paid = they left the payment page or it timed out."
+    : "Order requests from the shop. Payments are not switched on yet, so none of these are paid: contact the buyer to finish each one.";
+  $("#inboxList").replaceChildren(...orderCards(ctx));
 }
 function setView(v) {
   view = v;
@@ -980,10 +921,11 @@ function setView(v) {
   const edit = v === "apps" || v === "shop";
   $("#admin").hidden = v !== "apps"; $("#shopAdmin").hidden = v !== "shop"; $("#saveBar").hidden = !edit; $("#inbox").hidden = edit;
   updateBar();
-  if (!edit) { renderInbox(); if (v === "stripe") loadStripe(false); else loadInbox(); if (v === "orders") loadFinance(); }
+  chat.show(v === "orders");
+  if (!edit) { renderInbox(); if (v === "stripe") loadStripe(false); else loadInbox(); if (v === "orders") loadFinance(); if (v === "inbox") mail.load(true); }
 }
 document.querySelectorAll("#tabsbar button").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
-$("#inboxRefresh").addEventListener("click", () => (view === "stripe" ? loadStripe(true) : loadInbox()));
+$("#inboxRefresh").addEventListener("click", () => (view === "stripe" ? loadStripe(true) : (view === "inbox" && mail.load(true), loadInbox())));
 
 /* ---------- login / logout ---------- */
 $("#loginForm").addEventListener("submit", async (e) => {
