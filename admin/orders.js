@@ -66,18 +66,25 @@ export function ordersToolbar(ctx) {
     if (!ok) ctx.toast("The browser blocked the print window. Allow pop-ups for this page and try again.", true);
   };
   const print = h("div", { class: "printbtns" },
-    h("button", { class: "btn small ghost", type: "button", title: "The order list, to print or save as PDF", onclick: () => doPrint("list") }, "Order list"),
-    h("button", { class: "btn small ghost", type: "button", title: "What to take from the shelf", onclick: () => doPrint("pick") }, "Pick list"),
-    h("button", { class: "btn small ghost", type: "button", title: "One page per order: address, items, notes", onclick: () => doPrint("slips") }, "Packing slips"));
-  const selectAll = h("button", { class: "btn small ghost", type: "button", onclick: () => { const ids = shown.filter(isPaid).map((o) => o.key); const all = ids.length && ids.every((k) => sel.has(k)); ids.forEach((k) => (all ? sel.delete(k) : sel.add(k))); ctx.redraw(); } }, "Select all");
+    h("button", { class: "btn small", type: "button", title: "The order list, to print or save as PDF", onclick: () => doPrint("list") }, "Order list"),
+    h("button", { class: "btn small", type: "button", title: "What to take from the shelf", onclick: () => doPrint("pick") }, "Pick list"),
+    h("button", { class: "btn small", type: "button", title: "One page per order: address, items, notes", onclick: () => doPrint("slips") }, "Packing slips"));
+  const group = (title, hint, ...kids) => h("div", { class: "ogroup" }, h("div", { class: "olabel" }, title, hint ? h("span", {}, " · " + hint) : null), ...kids);
+  const ids = shown.filter(isPaid).map((o) => o.key), allPicked = ids.length > 0 && ids.every((k) => sel.has(k));
+  const selectAll = h("label", { class: "selrow" }, h("input", { type: "checkbox", checked: allPicked, disabled: !ids.length, onchange: () => { ids.forEach((k) => (allPicked ? sel.delete(k) : sel.add(k))); ctx.redraw(); } }),
+    ` Select all ${ids.length} shown`, h("span", { class: "muted tiny" }, " (to move several orders at once, or print only those)"));
   const bulk = picked.length
-    ? h("div", { class: "bulkbar" }, h("b", {}, `${picked.length} selected`),
+    ? h("div", { class: "bulkbar" }, h("b", {}, `${picked.length} selected`), h("span", { class: "grow" }),
         ...STAGES.slice(0, 3).map(([k, l]) => h("button", { class: "btn small", type: "button", onclick: () => moveOrders(ctx, picked, k) }, "Move to " + l)),
         h("button", { class: "btn small ghost", type: "button", onclick: () => { sel.clear(); ctx.redraw(); } }, "Clear"))
-    : null;
-  const who = h("label", { class: "iam" }, "You are ", h("select", { class: "sel", onchange: (e) => { ctx.pickStaff(e.target.value); ctx.redraw(); } },
-    h("option", { value: "" }, "pick…"), ...ctx.staffNames.map((n) => h("option", { value: n, selected: ctx.staff() === n }, n[0].toUpperCase() + n.slice(1)))));
-  return [chips, h("div", { class: "ordfilter" }, q, selectAll, print, who), bulk];
+    : selectAll;
+  const panel = h("div", { class: "otool" },
+    group("Show", "", chips),
+    h("div", { class: "orow" },
+      group("Find an order", "", q),
+      group("Print or save as PDF", "", print),
+      group("Spreadsheet", "", h("button", { class: "btn small", type: "button", onclick: () => ctx.exportCsv() }, "Export CSV"))));
+  return [panel, bulk];
 }
 
 /* ---------- the cards ---------- */
@@ -105,7 +112,7 @@ function notesBox(ctx, o) {
   if (!open) return h("div", { class: "notebox" }, head, notes.length ? h("span", { class: "notepeek" }, " " + notes[notes.length - 1].by + ": " + notes[notes.length - 1].text.slice(0, 70)) : null);
   const input = h("input", { type: "text", class: "noteinp", maxlength: "1000", placeholder: "Write a note for the team…", "aria-label": "New note" });
   const add = async () => {
-    const by = ctx.staff(); if (!by) { ctx.toast("Pick who you are first (top of the list).", true); return; }
+    const by = ctx.staff(); if (!by) { ctx.toast("Pick your name next to “Add” first.", true); return; }
     const text = input.value.trim(); if (!text) return;
     input.disabled = true;
     try { const r = await post(ctx, o, "note", { by, text }); (o.notes = o.notes || []).push(r.note); ctx.redraw(); } catch (e) { ctx.toast(e.message, true); input.disabled = false; }
@@ -114,7 +121,10 @@ function notesBox(ctx, o) {
   return h("div", { class: "notebox open" }, head,
     ...notes.map((n) => h("div", { class: "note" }, h("b", {}, n.by[0].toUpperCase() + n.by.slice(1)), h("span", { class: "when" }, " " + ctx.fmt(n.at)), h("div", {}, n.text),
       h("button", { type: "button", class: "linkbtn rm", title: "Remove this note", onclick: async () => { const by = ctx.staff(); if (!by) { ctx.toast("Pick who you are first.", true); return; } if (!confirm("Remove this note?")) return; try { await post(ctx, o, "note", { by, remove: n.id }); o.notes = o.notes.filter((x) => x.id !== n.id); ctx.redraw(); } catch (e) { ctx.toast(e.message, true); } } }, "remove"))),
-    h("div", { class: "noteadd" }, input, h("button", { class: "btn small", type: "button", onclick: add }, "Add")));
+    h("div", { class: "noteadd" }, input,
+      h("select", { class: "sel", "aria-label": "Write the note as", title: "Who is writing this note", onchange: (e) => { ctx.pickStaff(e.target.value); ctx.redraw(); } },
+        h("option", { value: "" }, "as…"), ...ctx.staffNames.map((n) => h("option", { value: n, selected: ctx.staff() === n }, n[0].toUpperCase() + n.slice(1)))),
+      h("button", { class: "btn small", type: "button", onclick: add }, "Add")));
 }
 
 export function orderCards(ctx) {

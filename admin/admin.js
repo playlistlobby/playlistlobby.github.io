@@ -5,7 +5,7 @@ import { fx, isNeutral, norm, NEUTRAL } from "../shop/adjust.js?v=2";
 import { DEFAULT_FIN, ordersCsv, download, dayKey } from "./finance.js?v=3";
 import { STRIPE_RANGE_OF } from "./stripe.js?v=7";
 import { renderMoney } from "./money.js?v=3";
-import { ordersToolbar, orderCards, todoCount } from "./orders.js?v=1";
+import { ordersToolbar, orderCards, todoCount } from "./orders.js?v=2";
 import { createMail } from "./mail.js?v=1";
 import { createChat, STAFF } from "./chat.js?v=2";
 
@@ -842,6 +842,7 @@ const ctx = {
   goInbox: () => { if (view !== "inbox") setView("inbox"); },
   openOrder: (no) => { ordFilterReset(String(no)); },
   onCount: () => setCounts(),
+  exportCsv: () => download("orders-" + dayKey(new Date()) + ".csv", ordersCsv(inbox.orders.filter((o) => !o.test), fin)),
 };
 const mail = createMail(ctx);
 const chat = createChat({ h, api, toast });
@@ -874,7 +875,7 @@ async function loadStripe(fresh) {
   stripeBusy = false; if (view === "finance") renderInbox();
 }
 function drawOrdersSub() {
-  $("#inboxSub").replaceChildren(...ordersToolbar(ctx).filter(Boolean), h("div", { class: "ordtools" }, h("button", { class: "btn small ghost", type: "button", onclick: () => download("orders-" + dayKey(new Date()) + ".csv", ordersCsv(inbox.orders.filter((o) => !o.test), fin)) }, "Export CSV")));
+  $("#inboxSub").replaceChildren(...ordersToolbar(ctx).filter(Boolean));
 }
 function renderFinancePane() {
   $("#inboxSub").hidden = true; $("#inboxList").hidden = true; $("#inboxNote").hidden = true; $("#inboxTitle").textContent = "Finance";
