@@ -266,7 +266,13 @@ table.stock input{width:76px;padding:6px 8px;border-radius:8px;border:1px solid 
 .schip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 14px;font:700 13px var(--font);color:#45536a;cursor:pointer}
 .schip b{display:inline-block;min-width:20px;margin-left:6px;padding:0 6px;border-radius:10px;background:#e3e9f2;color:#2f4f86;font-size:12px;line-height:19px;text-align:center}
 .schip.on{background:#2f4f86;border-color:#2f4f86;color:#fff}.schip.on b{background:rgba(255,255,255,.22);color:#fff}.schip.dim{color:#8a95a6}
-.stagechips{margin:0}
+.stagechips{margin:0;gap:10px 26px;align-items:center}.cgroup{display:flex;gap:6px;flex-wrap:wrap}.cgroup.flow{gap:0;flex-wrap:nowrap}
+/* the four steps as arrows pointing the way an order goes */
+.arr{--tip:12px;border:0!important;border-radius:0!important;padding:8px 20px 8px 22px!important;margin-left:-8px;background:#e3e9f2;color:#45536a;
+  clip-path:polygon(0 0,calc(100% - var(--tip)) 0,100% 50%,calc(100% - var(--tip)) 100%,0 100%,var(--tip) 50%)}
+.arr:first-child{margin-left:0;padding-left:16px!important;clip-path:polygon(0 0,calc(100% - var(--tip)) 0,100% 50%,calc(100% - var(--tip)) 100%,0 100%)}
+.arr.on{background:#2f4f86;color:#fff}.arr:not(.on):hover{background:#d3dcea}
+@media(max-width:700px){.cgroup.flow{flex-wrap:wrap;gap:6px}.arr,.arr:first-child{margin-left:0;padding:7px 14px!important;border-radius:999px!important;clip-path:none}}
 .otool{display:grid;gap:0;margin:0 0 12px;border:1px solid var(--line);border-radius:14px;background:#fff;box-shadow:0 1px 4px rgba(20,35,60,.08)}
 .otool .ogroup{display:grid;gap:7px;padding:12px 14px;align-content:start;min-width:0}
 .otool>.ogroup{border-bottom:1px solid var(--line)}

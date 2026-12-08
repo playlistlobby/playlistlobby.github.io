@@ -5,7 +5,7 @@ import { fx, isNeutral, norm, NEUTRAL } from "../shop/adjust.js?v=2";
 import { DEFAULT_FIN, ordersCsv, download, dayKey } from "./finance.js?v=3";
 import { STRIPE_RANGE_OF } from "./stripe.js?v=7";
 import { renderMoney } from "./money.js?v=3";
-import { ordersToolbar, orderCards, todoCount } from "./orders.js?v=2";
+import { ordersToolbar, orderCards, todoCount } from "./orders.js?v=5";
 import { createMail } from "./mail.js?v=1";
 import { createChat, STAFF } from "./chat.js?v=2";
 
@@ -907,8 +907,9 @@ function renderInbox() {
   $("#inboxNote").textContent = inbox.payments && !inbox.webhook
     ? "WARNING: card payments are on, but the webhook secret (STRIPE_WEBHOOK_SECRET) is not set on the Worker, so paid orders will NOT be marked as paid here. Check the payments in your Stripe dashboard until it is set."
     : inbox.payments
-    ? "Paid orders move Bought → Printed → Packed → Sent. Click a step on an order, or tick several and move them together. “Sent + mail” sends the customer the package number. Not paid = they left the payment page or it timed out."
+    ? ""
     : "Order requests from the shop. Payments are not switched on yet, so none of these are paid: contact the buyer to finish each one.";
+  $("#inboxNote").hidden = !$("#inboxNote").textContent;
   $("#inboxList").replaceChildren(...orderCards(ctx));
 }
 function setView(v) {

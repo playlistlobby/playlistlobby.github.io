@@ -53,8 +53,13 @@ export async function moveOrders(ctx, list, stage) {
 /* ---------- the toolbar: step filters with counts, search, printing, selection ---------- */
 export function ordersToolbar(ctx) {
   const { h } = ctx, orders = ctx.data.orders;
-  const chips = h("div", { class: "stagechips", role: "tablist", "aria-label": "Order steps" }, ...FILTERS.map(([k, label]) =>
-    h("button", { type: "button", class: "schip" + (f.status === k ? " on" : "") + (k === "unpaid" ? " dim" : ""), onclick: () => { f.status = k; sel.clear(); ctx.redraw(); } }, label, h("b", {}, String(countOf(orders, k))))));
+  const chip = (k, cls = "") => { const label = FILTERS.find((x) => x[0] === k)[1];
+    return h("button", { type: "button", class: "schip" + cls + (f.status === k ? " on" : "") + (k === "unpaid" ? " dim" : ""), onclick: () => { f.status = k; sel.clear(); ctx.redraw(); } }, label, h("b", {}, String(countOf(orders, k)))); };
+  // three groups with room between them: everything still to do | the four steps as arrows | the rest
+  const chips = h("div", { class: "stagechips", role: "group", "aria-label": "Order steps" },
+    h("div", { class: "cgroup" }, chip("todo")),
+    h("div", { class: "cgroup flow" }, ...["new", "printed", "packed", "sent"].map((k) => chip(k, " arr"))),
+    h("div", { class: "cgroup" }, chip("unpaid"), chip("all")));
   const q = h("input", { type: "search", id: "ordQ", placeholder: "Search number, name, email, product, note…", value: f.q, "aria-label": "Search orders", oninput: (e) => { f.q = e.target.value; ctx.redraw(); const n = document.getElementById("ordQ"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); } });
   const shown = visibleOrders(orders), picked = orders.filter((o) => sel.has(o.key));
   const target = () => (picked.length ? picked : shown);                               // print what is selected, else what is shown
@@ -72,7 +77,7 @@ export function ordersToolbar(ctx) {
   const group = (title, hint, ...kids) => h("div", { class: "ogroup" }, h("div", { class: "olabel" }, title, hint ? h("span", {}, " · " + hint) : null), ...kids);
   const ids = shown.filter(isPaid).map((o) => o.key), allPicked = ids.length > 0 && ids.every((k) => sel.has(k));
   const selectAll = h("label", { class: "selrow" }, h("input", { type: "checkbox", checked: allPicked, disabled: !ids.length, onchange: () => { ids.forEach((k) => (allPicked ? sel.delete(k) : sel.add(k))); ctx.redraw(); } }),
-    ` Select all ${ids.length} shown`, h("span", { class: "muted tiny" }, " (to move several orders at once, or print only those)"));
+    " Select all");
   const bulk = picked.length
     ? h("div", { class: "bulkbar" }, h("b", {}, `${picked.length} selected`), h("span", { class: "grow" }),
         ...STAGES.slice(0, 3).map(([k, l]) => h("button", { class: "btn small", type: "button", onclick: () => moveOrders(ctx, picked, k) }, "Move to " + l)),
