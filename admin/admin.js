@@ -2,11 +2,12 @@
 // Everything is kept here until "Save and publish"; the picture/video uploads go straight to the Worker.
 import { API_BASE } from "../api.js";
 import { fx, isNeutral, norm, NEUTRAL } from "../shop/adjust.js?v=2";
-import { renderOverview, renderFinances, DEFAULT_FIN, ordersCsv, download, dayKey } from "./finance.js?v=2";
-import { renderStripe } from "./stripe.js?v=5";
+import { DEFAULT_FIN, ordersCsv, download, dayKey } from "./finance.js?v=3";
+import { STRIPE_RANGE_OF } from "./stripe.js?v=6";
+import { renderMoney } from "./money.js?v=2";
 import { ordersToolbar, orderCards, todoCount } from "./orders.js?v=1";
 import { createMail } from "./mail.js?v=1";
-import { createChat, STAFF } from "./chat.js?v=1";
+import { createChat, STAFF } from "./chat.js?v=2";
 
 const $ = (s, r = document) => r.querySelector(s);
 const TOKEN_KEY = "pm-admin-token";
@@ -844,66 +845,60 @@ const ctx = {
 };
 const mail = createMail(ctx);
 const chat = createChat({ h, api, toast });
-function ordFilterReset(q) { ordSub = "list"; setView("orders"); const i = $("#ordQ"); if (i) { i.value = "#" + q; i.dispatchEvent(new Event("input")); } }
-/* ---------- finances: the overview, costs, expenses and budget under Orders ---------- */
-let ordSub = "overview";                    // "overview" | "list" | "finances"
+function ordFilterReset(q) { setView("orders"); const i = $("#ordQ"); if (i) { i.value = "#" + q; i.dispatchEvent(new Event("input")); } }
+/* ---------- the Finance tab: the money on one simple page, everything else under "Show details" ---------- */
 let fin = DEFAULT_FIN(), finLoaded = false, finSaving = false;
-const finState = { range: "30d", dirty: false };
+const finState = { range: "30d", dirty: false, advanced: false };
 function mergeFin(f) {
   const d = DEFAULT_FIN(); f = f || {};
   return { settings: { ...d.settings, ...(f.settings || {}) }, costs: { ...(f.costs || {}) }, expenses: Array.isArray(f.expenses) ? f.expenses.map((e) => ({ ...e })) : [], budget: { ...d.budget, ...(f.budget || {}) } };
 }
 async function loadFinance() {
   if (finLoaded) return;
-  try { const j = await api("/api/finance"); fin = mergeFin(j.finance); finLoaded = true; finState.dirty = false; if (view === "orders") renderInbox(); }
-  catch (e) { if (e.message !== "Logged out") toast("Finances: " + e.message, true); }
+  try { const j = await api("/api/finance"); fin = mergeFin(j.finance); finLoaded = true; finState.dirty = false; if (view === "finance" || view === "orders") renderInbox(); }
+  catch (e) { if (e.message !== "Logged out") toast("Finance: " + e.message, true); }
 }
 async function saveFinance() {
   finSaving = true; renderInbox();
-  try { const j = await api("/api/finance", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ finance: fin }) }); fin = mergeFin(j.finance); finState.dirty = false; toast("Saved: finances updated."); }
+  try { const j = await api("/api/finance", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ finance: fin }) }); fin = mergeFin(j.finance); finState.dirty = false; toast("Saved: finance updated."); }
   catch (e) { toast(e.message, true); }
   finally { finSaving = false; renderInbox(); }
 }
-function drawOrdersSub() {
-  const sub = $("#inboxSub");
-  const tab = (id, label) => h("button", { type: "button", class: "subtab" + (ordSub === id ? " on" : ""), onclick: () => { ordSub = id; renderInbox(); } }, label);
-  const kids = [h("div", { class: "subtabs" }, tab("overview", "Overview"), tab("list", "Orders"), tab("finances", "Finances"))];
-  if (ordSub === "list") kids.push(...ordersToolbar(ctx).filter(Boolean), h("div", { class: "ordtools" }, h("button", { class: "btn small ghost", type: "button", onclick: () => download("orders-" + dayKey(new Date()) + ".csv", ordersCsv(inbox.orders.filter((o) => !o.test), fin)) }, "Export CSV")));
-  sub.replaceChildren(...kids);
+let stripeData = null, stripeErr = "", stripeBusy = false;
+const stripeRange = () => STRIPE_RANGE_OF[finState.range] || "30d";
+async function loadStripe(fresh) {
+  if (stripeBusy) return;
+  stripeBusy = true; stripeErr = ""; if (view === "finance") renderInbox();
+  try { stripeData = await api(`/api/stripe/summary?range=${stripeRange()}${fresh ? "&fresh=1" : ""}`); }
+  catch (e) { if (e.message === "Logged out") { stripeBusy = false; return; } stripeErr = e.message; stripeData = null; }
+  stripeBusy = false; if (view === "finance") renderInbox();
 }
-function renderFinPane() {
-  $("#inboxList").hidden = true; $("#inboxNote").hidden = true; $("#inboxTitle").textContent = ordSub === "finances" ? "Finances" : "Orders overview";
+function drawOrdersSub() {
+  $("#inboxSub").replaceChildren(...ordersToolbar(ctx).filter(Boolean), h("div", { class: "ordtools" }, h("button", { class: "btn small ghost", type: "button", onclick: () => download("orders-" + dayKey(new Date()) + ".csv", ordersCsv(inbox.orders.filter((o) => !o.test), fin)) }, "Export CSV")));
+}
+function renderFinancePane() {
+  $("#inboxSub").hidden = true; $("#inboxList").hidden = true; $("#inboxNote").hidden = true; $("#inboxTitle").textContent = "Finance";
   const pane = $("#finPane"); pane.hidden = false;
   if (!finLoaded) { pane.replaceChildren(h("div", { class: "card empty-note muted" }, "Loading…")); return; }
   const onChange = (structural) => {
     finState.dirty = true;
     if (structural) return renderInbox();
-    const bar = pane.querySelector(".fin-bar"); if (bar) { bar.querySelector("span").textContent = "Unsaved changes"; const b = bar.querySelector("button"); b.disabled = false; b.classList.add("primary"); }
+    const bar = pane.querySelector(".fin-bar:not(.top)"); if (bar) { bar.querySelector("span").textContent = "Unsaved changes"; const b = bar.querySelector("button"); b.disabled = false; b.classList.add("primary"); }
   };
-  pane.replaceChildren(ordSub === "finances"
-    ? renderFinances(h, { fin, products, state: finState, onChange, onSave: saveFinance, saving: finSaving })
-    : renderOverview(h, { orders: inbox.orders.filter((o) => !o.test), fin, state: finState, rerender: renderInbox }));
-}
-/* ---------- the Stripe tab (read-only) ---------- */
-let stripeData = null, stripeErr = "", stripeBusy = false, stripeRange = "30d";
-async function loadStripe(fresh) {
-  if (stripeBusy) return;
-  stripeBusy = true; stripeErr = ""; if (view === "stripe") renderInbox();
-  try { stripeData = await api(`/api/stripe/summary?range=${stripeRange}${fresh ? "&fresh=1" : ""}`); }
-  catch (e) { if (e.message === "Logged out") { stripeBusy = false; return; } stripeErr = e.message; stripeData = null; }
-  stripeBusy = false; if (view === "stripe") renderInbox();
-}
-function renderStripePane() {
-  $("#inboxSub").hidden = true; $("#inboxList").hidden = true; $("#inboxNote").hidden = true; $("#inboxTitle").textContent = "Stripe";
-  const pane = $("#finPane"); pane.hidden = false;
-  pane.replaceChildren(renderStripe(h, { data: stripeData && stripeData.range === stripeRange ? stripeData : null, err: stripeErr, busy: stripeBusy, range: stripeRange, onRange: (r) => { stripeRange = r; loadStripe(false); }, onRefresh: () => loadStripe(true) }));
+  pane.replaceChildren(renderMoney(h, {
+    orders: inbox.orders.filter((o) => !o.test), fin, products, state: finState,
+    stripe: { data: stripeData && stripeData.range === stripeRange() ? stripeData : null, err: stripeErr, busy: stripeBusy },
+    onPeriod: (r) => { finState.range = r; if (!stripeData || stripeData.range !== stripeRange()) loadStripe(false); renderInbox(); },
+    onRefresh: () => { loadStripe(true); loadInbox(); },
+    onToggle: () => { finState.advanced = !finState.advanced; renderInbox(); },
+    onChange, onSave: saveFinance, saving: finSaving,
+  }));
 }
 function renderInbox() {
   const orders = view === "orders", box = view === "inbox";
   chat.show(orders);
-  if (view === "stripe") { renderStripePane(); return; }
+  if (view === "finance") { renderFinancePane(); return; }
   $("#inboxSub").hidden = !orders;
-  if (orders && ordSub !== "list") { drawOrdersSub(); renderFinPane(); return; }
   $("#finPane").hidden = true; $("#inboxList").hidden = false; $("#inboxNote").hidden = !orders;
   if (box) { $("#inboxTitle").textContent = "Inbox"; $("#inboxList").replaceChildren(...mail.view()); return; }
   drawOrdersSub();
@@ -922,10 +917,10 @@ function setView(v) {
   $("#admin").hidden = v !== "apps"; $("#shopAdmin").hidden = v !== "shop"; $("#saveBar").hidden = !edit; $("#inbox").hidden = edit;
   updateBar();
   chat.show(v === "orders");
-  if (!edit) { renderInbox(); if (v === "stripe") loadStripe(false); else loadInbox(); if (v === "orders") loadFinance(); if (v === "inbox") mail.load(true); }
+  if (!edit) { renderInbox(); if (v === "finance") loadStripe(false); loadInbox(); if (v === "finance" || v === "orders") loadFinance(); if (v === "inbox") mail.load(true); }
 }
 document.querySelectorAll("#tabsbar button").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
-$("#inboxRefresh").addEventListener("click", () => (view === "stripe" ? loadStripe(true) : (view === "inbox" && mail.load(true), loadInbox())));
+$("#inboxRefresh").addEventListener("click", () => { if (view === "finance") loadStripe(true); else if (view === "inbox") mail.load(true); loadInbox(); });
 
 /* ---------- login / logout ---------- */
 $("#loginForm").addEventListener("submit", async (e) => {

@@ -1,5 +1,10 @@
-// playlist.mag admin · the Stripe tab: balance, payouts and the money split by site (all read-only; the numbers come from the Worker's /api/stripe/summary)
-const RANGES = [["7d", "Last 7 days"], ["30d", "Last 30 days"], ["90d", "Last 90 days"], ["all", "Everything"]];
+// playlist.mag admin · Stripe numbers for the Finance page: balance, payouts and the money split by site (all read-only; the numbers come from the Worker's /api/stripe/summary)
+// stripeParts() gives the pieces the Finance page needs:
+//   status  one line when Stripe isn't reachable / still loading (or null)
+//   alerts  things that need attention (open disputes)
+//   kpis    the two numbers that matter: available now, on its way
+//   more    everything else (fees, when the money arrives, instant payout, payouts, latest payments), shown under "Show details"
+export const STRIPE_RANGE_OF = { "7d": "7d", "30d": "30d", "90d": "90d", month: "30d", year: "all", all: "all" };      // the Finance page's period -> what the Worker can summarise
 const num = (n) => Number(n || 0) / 100;                                                        // Stripe counts in øre
 const kr = (ore, cur = "dkk") => { const v = num(ore), s = v.toLocaleString("da-DK", { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 }); return String(cur).toLowerCase() === "dkk" ? s + " kr" : s + " " + String(cur).toUpperCase(); };
 const sum = (list, cur) => (list || []).filter((x) => x.currency === cur).reduce((t, x) => t + x.amount, 0);
@@ -7,23 +12,21 @@ const when = (sec) => { try { return new Date(sec * 1000).toLocaleString([], { d
 const day = (sec) => { try { return new Date(sec * 1000).toLocaleDateString([], { dateStyle: "medium" }); } catch { return ""; } };
 const PAYOUT = { paid: "paid out", in_transit: "on its way", pending: "scheduled", canceled: "cancelled", failed: "failed" };
 
-export function renderStripe(h, { data, err, busy, range, onRange, onRefresh }) {
-  const bar = h("div", { class: "fin-bar" },
-    h("label", { class: "tiny muted" }, "Period ", h("select", { class: "sel", "aria-label": "Period", onchange: (e) => onRange(e.target.value) }, ...RANGES.map(([v, l]) => h("option", { value: v, selected: v === range }, l)))),
-    h("span", {}, h("a", { class: "btn small ghost", href: "https://dashboard.stripe.com/", target: "_blank", rel: "noopener" }, "Open Stripe ↗"), " ", h("button", { class: "btn small", type: "button", disabled: busy, onclick: onRefresh }, busy ? "Loading…" : "Refresh")));
-  if (err) return h("div", { class: "fin" }, bar, h("div", { class: "card sect" }, h("h3", {}, "Stripe isn't reachable"), h("p", { class: "neg" }, err), h("p", { class: "muted tiny" }, "If it says Stripe isn't connected, the Worker has no Stripe key yet (see the setup note in the admin-worker folder).")));
-  if (!data) return h("div", { class: "fin" }, bar, h("div", { class: "card empty-note muted" }, "Loading Stripe…"));
+export function stripeParts(h, { data, err, busy }) {
+  if (err) return { status: h("div", { class: "card sect" }, h("h3", {}, "Stripe isn't reachable"), h("p", { class: "neg" }, err), h("p", { class: "muted tiny" }, "If it says Stripe isn't connected, the Worker has no Stripe key yet (see the setup note in the admin-worker folder).")), alerts: [], kpis: [], more: [] };
+  if (!data) return { status: h("p", { class: "muted tiny" }, busy ? "Loading Stripe…" : "Stripe numbers are not loaded yet."), alerts: [], kpis: [], more: [] };
   const D = data, cur = (D.balance?.available?.[0] || D.balance?.pending?.[0] || {}).currency || "dkk", T = D.total || { count: 0, gross: 0, fees: 0, refunded: 0, net: 0 };
   const kpi = (label, value, sub, cls = "") => h("div", { class: "kpi " + cls }, h("span", { class: "k" }, label), h("b", {}, value), sub ? h("small", { class: "dl" }, sub) : null);
+  const alerts = [];
+  if (D.disputes?.open) alerts.push(h("div", { class: "card sect" }, h("p", { class: "neg" }, `${D.disputes.open} open dispute${D.disputes.open === 1 ? "" : "s"}: Stripe needs an answer. `, h("a", { href: "https://dashboard.stripe.com/disputes", target: "_blank", rel: "noopener" }, "Open disputes ↗"))));
+  const kpis = D.balance ? [kpi("In Stripe, ready", kr(sum(D.balance.available, cur), cur), "can be paid out", "good"), kpi("In Stripe, on its way", kr(sum(D.balance.pending, cur), cur), "not available yet")] : [];
+
+  const more = [];
   const mode = D.livemode === false ? h("span", { class: "tag" }, "TEST MODE") : D.livemode ? h("span", { class: "tag ok" }, "LIVE") : null;
-  const parts = [bar];
-  if (mode || D.keyKind) parts.push(h("p", { class: "muted tiny" }, mode, " ", D.keyKind === "read" ? "Using the read-only Stripe key: it can look, never move money." : "Using the main Stripe key. It only ever reads here, but a read-only key is safer (see the setup note in the admin-worker folder)."));
-  for (const w of D.warnings || []) parts.push(h("div", { class: "card sect" }, h("p", { class: "neg tiny" }, "Not available: " + w)));
-  if (D.disputes?.open) parts.push(h("div", { class: "card sect" }, h("p", { class: "neg" }, `${D.disputes.open} open dispute${D.disputes.open === 1 ? "" : "s"}: Stripe needs an answer. `, h("a", { href: "https://dashboard.stripe.com/disputes", target: "_blank", rel: "noopener" }, "Open disputes ↗"))));
-  parts.push(h("div", { class: "kpis" },
-    kpi("Available balance", D.balance ? kr(sum(D.balance.available, cur), cur) : "-", "can be paid out"),
-    kpi("Pending balance", D.balance ? kr(sum(D.balance.pending, cur), cur) : "-", "on its way to available"),
-    kpi("Revenue", kr(T.gross, cur), `${T.count} payment${T.count === 1 ? "" : "s"} in this period`),
+  if (mode || D.keyKind) more.push(h("p", { class: "muted tiny" }, mode, " ", D.keyKind === "read" ? "Using the read-only Stripe key: it can look, never move money." : "Using the main Stripe key. It only ever reads here, but a read-only key is safer (see the setup note in the admin-worker folder)."));
+  for (const w of D.warnings || []) more.push(h("div", { class: "card sect" }, h("p", { class: "neg tiny" }, "Not available: " + w)));
+  more.push(h("div", { class: "kpis" },
+    kpi("Stripe revenue", kr(T.gross, cur), `${T.count} payment${T.count === 1 ? "" : "s"} in this period`),
     kpi("Stripe fees", kr(T.fees, cur), T.gross ? ((T.fees / T.gross) * 100).toFixed(1) + "% of revenue" : ""),
     kpi("Refunded", kr(T.refunded, cur), "", T.refunded ? "neg" : ""),
     kpi("Net to you", kr(T.net, cur), "after fees and refunds", "good")));
@@ -31,7 +34,7 @@ export function renderStripe(h, { data, err, busy, range, onRange, onRefresh }) 
   const longDay = (iso) => { try { return new Date(iso + "T12:00:00").toLocaleDateString([], { dateStyle: "long" }); } catch { return iso; } };
   if (D.balance) {
     const days = D.incoming?.days || [], availNow = sum(D.balance.available, cur);
-    parts.push(h("div", { class: "card sect" }, h("h3", {}, "When the money arrives"),
+    more.push(h("div", { class: "card sect" }, h("h3", {}, "When the money arrives"),
       h("table", { class: "tbl" }, h("thead", {}, h("tr", {}, h("th", {}, "Payments type"), h("th", { class: "r" }, "Amount"))),
         h("tbody", {},
           h("tr", { class: "sum" }, h("td", {}, "Incoming"), h("td", { class: "r" }, kr(days.length ? D.incoming.total : sum(D.balance.pending, cur), cur))),
@@ -42,7 +45,7 @@ export function renderStripe(h, { data, err, busy, range, onRange, onRefresh }) 
   // instant payouts: Stripe lists "instant_available" in the balance only for accounts that may use them
   if (D.instant) {
     const ia = sum(D.instant.available, cur), fee = Math.ceil(ia * 0.01), usable = D.instant.eligible && ia > 0;
-    parts.push(h("div", { class: "card sect" }, h("h3", {}, "Instant payout"),
+    more.push(h("div", { class: "card sect" }, h("h3", {}, "Instant payout"),
       h("p", {}, D.instant.eligible ? h("span", { class: "tag ok" }, "AVAILABLE") : h("span", { class: "tag" }, "NOT AVAILABLE"), " ",
         D.instant.eligible
           ? (usable ? `You can pay out ${kr(ia, cur)} right now, usually arriving within about 30 minutes. Stripe's fee is about 1% (roughly ${kr(fee, cur)}, check the exact fee in Stripe).` : "Instant payouts are switched on for your account, but there is nothing to pay out instantly right now.")
@@ -50,15 +53,15 @@ export function renderStripe(h, { data, err, busy, range, onRange, onRefresh }) 
       h("p", { class: "muted tiny" }, D.instant.eligible ? "Make the payout in Stripe (Balances > Pay out); this page only shows the status and never moves money. " : "To ask or check, see Stripe's Balances page, or ask Stripe support. ",
         h("a", { href: "https://dashboard.stripe.com/balance/overview", target: "_blank", rel: "noopener" }, "Open Balances ↗"))));
   }
-    const notes = [D.tests?.count ? `${D.tests.count} test payment${D.tests.count === 1 ? "" : "s"} (${kr(D.tests.gross, cur)}) are not counted.` : "", D.hiddenSites?.length ? `Payments from ${D.hiddenSites.join(", ")} are left out of the revenue, fees and payments below; the balance and payouts include all the money in the Stripe account.` : "", D.truncated ? "Very many payments: only the newest ones are included." : ""].filter(Boolean);
-  if (notes.length) parts.push(h("p", { class: "muted tiny" }, notes.join(" ")));
-  parts.push(h("div", { class: "card sect" }, h("h3", {}, "Payouts to your bank"),
+  const notes = [D.tests?.count ? `${D.tests.count} test payment${D.tests.count === 1 ? "" : "s"} (${kr(D.tests.gross, cur)}) are not counted.` : "", D.hiddenSites?.length ? `Payments from ${D.hiddenSites.join(", ")} are left out of the revenue, fees and payments below; the balance and payouts include all the money in the Stripe account.` : "", D.truncated ? "Very many payments: only the newest ones are included." : ""].filter(Boolean);
+  if (notes.length) more.push(h("p", { class: "muted tiny" }, notes.join(" ")));
+  more.push(h("div", { class: "card sect" }, h("h3", {}, "Payouts to your bank"),
     (D.payouts || []).length ? h("table", { class: "tbl" }, h("thead", {}, h("tr", {}, h("th", {}, "Arrives"), h("th", {}, "Status"), h("th", { class: "r" }, "Amount"))),
       h("tbody", {}, ...D.payouts.map((p) => h("tr", {}, h("td", {}, day(p.arrival || p.created)), h("td", {}, PAYOUT[p.status] || p.status, p.method === "instant" ? " · instant" : ""), h("td", { class: "r" }, kr(p.amount, p.currency))))))
       : h("p", { class: "muted tiny" }, "No payouts yet.")));
-  parts.push(h("div", { class: "card sect" }, h("h3", {}, "Latest payments"),
+  more.push(h("div", { class: "card sect" }, h("h3", {}, "Latest payments"),
     (D.recent || []).length ? h("table", { class: "tbl" }, h("thead", {}, h("tr", {}, h("th", {}, "When"), h("th", {}, "Site"), h("th", {}, "What"), h("th", { class: "r" }, "Amount"))),
       h("tbody", {}, ...D.recent.map((p) => h("tr", {}, h("td", {}, when(p.at)), h("td", {}, p.site, p.test ? [" ", h("span", { class: "tag test" }, "TEST")] : null), h("td", {}, p.items || "-", h("span", { class: "muted tiny" }, p.name ? " · " + p.name : "")), h("td", { class: "r" }, kr(p.amount, p.currency))))))
       : h("p", { class: "muted tiny" }, "No payments yet.")));
-  return h("div", { class: "fin" }, ...parts);
+  return { status: null, alerts, kpis, more };
 }
