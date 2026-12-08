@@ -2,7 +2,7 @@
 // admin.js hands in: orders (paid and unpaid, no tests), fin (settings, costs, expenses), products, state { range, dirty, advanced },
 // the Stripe summary (data / err / busy), and callbacks: onPeriod(range), onRefresh(), onToggle(), onChange(structural), onSave(), saving.
 import { RANGES, computeStats, kr, pct, download, dayKey, ordersCsv, renderEditors } from "./finance.js?v=3";
-import { stripeParts } from "./stripe.js?v=6";
+import { stripeParts } from "./stripe.js?v=7";
 
 export function renderMoney(h, { orders, fin, products, state, stripe, onPeriod, onRefresh, onToggle, onChange, onSave, saving }) {
   const S = computeStats(orders, fin, state.range), c = S.cur;
@@ -24,7 +24,8 @@ export function renderMoney(h, { orders, fin, products, state, stripe, onPeriod,
         ...[["Revenue (what buyers paid" + (c.shipIn ? ", incl. " + kr(c.shipIn) + " shipping" : "") + ")", c.gross, ""], ["VAT (" + fin.settings.vat + "% included in prices)", -c.vat, "neg"], ["Stripe fees (estimate)", -c.fee, "neg"], ["Product cost", -c.cogs, "neg"], ["Shipping", -c.ship, "neg"], ["Expenses", -c.expenses, "neg"]]
           .map(([l, v, cls]) => h("tr", {}, h("td", {}, l), h("td", { class: "r " + cls }, kr(v)))),
         h("tr", { class: "sum" }, h("td", {}, "Profit"), h("td", { class: "r" + (c.profit < 0 ? " neg" : " good") }, kr(c.profit))))),
-      !Object.keys(fin.costs).length ? h("p", { class: "muted tiny" }, "Tip: add what each product costs to make under “Show details”, so the profit is real.") : null)].filter(Boolean);
+      !Object.keys(fin.costs).length ? h("p", { class: "muted tiny" }, "Tip: add what each product costs to make under “Show details”, so the profit is real.") : null),
+    ...sp.main].filter(Boolean);
 
   const toggle = h("button", { class: "btn morebtn", type: "button", "aria-expanded": state.advanced ? "true" : "false", onclick: onToggle }, state.advanced ? "▴ Hide details" : "▾ Show details");
   const parts = [...simple, h("div", { class: "morebar" }, toggle, state.advanced ? null : h("span", { class: "muted tiny" }, "Sales breakdown, costs, expenses and Stripe's details"))];
