@@ -3,8 +3,8 @@
 import { API_BASE } from "../api.js";
 import { fx, isNeutral, norm, NEUTRAL } from "../shop/adjust.js?v=2";
 import { DEFAULT_FIN, ordersCsv, download, dayKey } from "./finance.js?v=3";
-import { STRIPE_RANGE_OF } from "./stripe.js?v=8";
-import { renderMoney } from "./money.js?v=4";
+import { STRIPE_RANGE_OF } from "./stripe.js?v=9";
+import { renderMoney } from "./money.js?v=5";
 import { ordersToolbar, orderCards, todoCount } from "./orders.js?v=6";
 import { createMail } from "./mail.js?v=3";
 import { createChat, STAFF } from "./chat.js?v=2";
