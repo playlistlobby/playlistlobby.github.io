@@ -43,6 +43,18 @@ export function stripeParts(h, { data, err, busy }) {
           h("tr", { class: "sum" }, h("td", {}, "Available now"), h("td", { class: "r good" }, kr(availNow, cur))))),
       h("p", { class: "muted tiny" }, "Incoming is money Stripe is still holding; each day is when it becomes available (and, with automatic payouts, goes to your bank). It covers all the money in the Stripe account, from every site." + (D.incoming && !D.incoming.complete ? " The days add up to a little less than the pending balance: a few older payments are not itemised here." : ""))));
   }
+  // whose money is it: doublepeace and playlist share one Stripe account, so every balance line is traced back to the payment it came from
+  if (D.split) {
+    const R = (D.split.rows || []).filter((x) => x.currency === cur), by = (s) => R.find((x) => x.site === s) || { available: 0, pending: 0 };
+    const NAME = { doublepeace: "doublepeace (Fed)", playlist: "Playlist", other: "Unsorted (fees, adjustments…)", payout: "Already paid out to the bank" };
+    const line = (s, cls = "") => { const x = by(s); return h("tr", { class: cls }, h("td", {}, NAME[s]), h("td", { class: "r" + (s === "payout" ? "" : " good") }, kr(x.available, cur)), h("td", { class: "r" }, kr(x.pending, cur))); };
+    const tot = (k) => R.reduce((t, x) => t + x[k], 0);
+    main.push(h("div", { class: "card sect" }, h("h3", {}, "Whose money is it?"),
+      h("table", { class: "tbl" }, h("thead", {}, h("tr", {}, h("th", {}, "Site"), h("th", { class: "r" }, "Available now"), h("th", { class: "r" }, "On its way"))),
+        h("tbody", {}, line("doublepeace"), line("playlist"), by("other").available || by("other").pending ? line("other") : null, by("payout").available || by("payout").pending ? line("payout") : null,
+          h("tr", { class: "sum" }, h("td", {}, "Total in Stripe"), h("td", { class: "r" }, kr(tot("available"), cur)), h("td", { class: "r" }, kr(tot("pending"), cur))))),
+      h("p", { class: "muted tiny" }, "Both sites use the same Stripe account, so each payment is traced back to the site it was bought on (net of Stripe's fees and refunds). “Available now” is what you can pay out for each site." + (by("payout").available ? " The sites' lines count everything they have ever earned; payouts you already made are taken off in the “paid out” line (Stripe doesn't say which site a payout was for), so subtract each payout from the site it went to." : "") + (D.split.truncated ? " Very many payments: only the newest ones are included, so the numbers may be a little off." : ""))));
+  }
   // instant payouts: Stripe lists "instant_available" in the balance only for accounts that may use them
   if (D.instant) {
     const ia = sum(D.instant.available, cur), fee = Math.ceil(ia * 0.01), usable = D.instant.eligible && ia > 0;

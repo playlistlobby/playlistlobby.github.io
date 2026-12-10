@@ -3,10 +3,10 @@
 import { API_BASE } from "../api.js";
 import { fx, isNeutral, norm, NEUTRAL } from "../shop/adjust.js?v=2";
 import { DEFAULT_FIN, ordersCsv, download, dayKey } from "./finance.js?v=3";
-import { STRIPE_RANGE_OF } from "./stripe.js?v=7";
-import { renderMoney } from "./money.js?v=3";
-import { ordersToolbar, orderCards, todoCount } from "./orders.js?v=5";
-import { createMail } from "./mail.js?v=1";
+import { STRIPE_RANGE_OF } from "./stripe.js?v=8";
+import { renderMoney } from "./money.js?v=4";
+import { ordersToolbar, orderCards, todoCount } from "./orders.js?v=6";
+import { createMail } from "./mail.js?v=3";
 import { createChat, STAFF } from "./chat.js?v=2";
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -838,7 +838,7 @@ const ctx = {
   get data() { return inbox; },
   redraw: () => { setCounts(); renderInbox(); },
   staff: () => chat.staff(), pickStaff: (n) => chat.pick(n),
-  mailFor: (email) => mail.forEmail(email), openMail: (row) => mail.openThread(row),
+  mailFor: (email) => mail.forEmail(email), openMail: (row) => mail.openThread(row), compose: (pre) => mail.compose(pre),
   goInbox: () => { if (view !== "inbox") setView("inbox"); },
   openOrder: (no) => { ordFilterReset(String(no)); },
   onCount: () => setCounts(),
@@ -901,7 +901,7 @@ function renderInbox() {
   if (view === "finance") { renderFinancePane(); return; }
   $("#inboxSub").hidden = !orders;
   $("#finPane").hidden = true; $("#inboxList").hidden = false; $("#inboxNote").hidden = !orders;
-  if (box) { $("#inboxTitle").textContent = "Inbox"; $("#inboxList").replaceChildren(...mail.view()); return; }
+  if (box) { $("#inboxTitle").textContent = "Mail"; $("#inboxList").replaceChildren(...mail.view()); return; }
   drawOrdersSub();
   $("#inboxTitle").textContent = "Orders";
   $("#inboxNote").textContent = inbox.payments && !inbox.webhook

@@ -56,10 +56,13 @@ export function ordersToolbar(ctx) {
   const chip = (k, cls = "") => { const label = FILTERS.find((x) => x[0] === k)[1];
     return h("button", { type: "button", class: "schip" + cls + (f.status === k ? " on" : "") + (k === "unpaid" ? " dim" : ""), onclick: () => { f.status = k; sel.clear(); ctx.redraw(); } }, label, h("b", {}, String(countOf(orders, k)))); };
   // three groups with room between them: everything still to do | the four steps as arrows | the rest
+  // "Not paid" only shows while there are such orders (if you were looking at it and the last one is gone, you land on "To do")
+  const hasUnpaid = countOf(orders, "unpaid") > 0;
+  if (!hasUnpaid && f.status === "unpaid") f.status = "todo";
   const chips = h("div", { class: "stagechips", role: "group", "aria-label": "Order steps" },
     h("div", { class: "cgroup" }, chip("todo")),
     h("div", { class: "cgroup flow" }, ...["new", "printed", "packed", "sent"].map((k) => chip(k, " arr"))),
-    h("div", { class: "cgroup" }, chip("unpaid"), chip("all")));
+    h("div", { class: "cgroup" }, ...(hasUnpaid ? [chip("unpaid")] : []), chip("all")));
   const q = h("input", { type: "search", id: "ordQ", placeholder: "Search number, name, email, product, note…", value: f.q, "aria-label": "Search orders", oninput: (e) => { f.q = e.target.value; ctx.redraw(); const n = document.getElementById("ordQ"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); } });
   const shown = visibleOrders(orders), picked = orders.filter((o) => sel.has(o.key));
   const target = () => (picked.length ? picked : shown);                               // print what is selected, else what is shown
@@ -157,6 +160,7 @@ export function orderCards(ctx) {
     }
     const threads = ctx.mailFor(it.email);
     if (threads.length) acts.append(btn(`✉ Thread${threads.length > 1 ? ` (${threads.length})` : ""}${threads.some((t) => t.unread) ? " •" : ""}`, "ghost", () => ctx.openMail(threads[0])));
+    if (it.email) acts.append(btn("✉ Write", "ghost", () => ctx.compose({ to: it.email, subject: "Your order #" + it.no })));
     if (paid) acts.append(btn("Print slip", "ghost", () => { if (!printDoc("Packing slip #" + it.no, slipsHtml([it]))) ctx.toast("The browser blocked the print window. Allow pop-ups and try again.", true); }));
     acts.append(btn("Delete", "danger", async () => {
       if (!confirm("Delete this order for good?")) return;

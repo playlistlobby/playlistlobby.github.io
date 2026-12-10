@@ -2,7 +2,7 @@
 // admin.js hands in: orders (paid and unpaid, no tests), fin (settings, costs, expenses), products, state { range, dirty, advanced },
 // the Stripe summary (data / err / busy), and callbacks: onPeriod(range), onRefresh(), onToggle(), onChange(structural), onSave(), saving.
 import { RANGES, computeStats, kr, pct, download, dayKey, ordersCsv, renderEditors } from "./finance.js?v=3";
-import { stripeParts } from "./stripe.js?v=7";
+import { stripeParts } from "./stripe.js?v=8";
 
 export function renderMoney(h, { orders, fin, products, state, stripe, onPeriod, onRefresh, onToggle, onChange, onSave, saving }) {
   const S = computeStats(orders, fin, state.range), c = S.cur;
