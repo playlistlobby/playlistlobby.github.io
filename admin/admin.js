@@ -3,8 +3,8 @@
 import { API_BASE } from "../api.js";
 import { fx, isNeutral, norm, NEUTRAL } from "../shop/adjust.js?v=2";
 import { DEFAULT_FIN, ordersCsv, download, dayKey } from "./finance.js?v=3";
-import { STRIPE_RANGE_OF } from "./stripe.js?v=11";
-import { renderMoney } from "./money.js?v=7";
+import { STRIPE_RANGE_OF } from "./stripe.js?v=12";
+import { renderMoney } from "./money.js?v=8";
 import { ordersToolbar, orderCards, todoCount } from "./orders.js?v=6";
 import { createMail } from "./mail.js?v=3";
 import { createChat, STAFF } from "./chat.js?v=2";
@@ -874,6 +874,11 @@ async function loadStripe(fresh) {
   catch (e) { if (e.message === "Logged out") { stripeBusy = false; return; } stripeErr = e.message; stripeData = null; }
   stripeBusy = false; if (view === "finance") renderInbox();
 }
+async function saveDpPaid(amount) {                                   // øre of the payouts since doublepeace started that were doublepeace's (null = clear)
+  try { const j = await api("/api/stripe/dp-paid", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ amount }) }); if (stripeData) stripeData.dpPaid = j.dpPaid; toast(j.dpPaid == null ? "Cleared." : "Saved: payouts split between the sites."); }
+  catch (e) { if (e.message !== "Logged out") toast("Couldn't save: " + e.message, true); }
+  renderInbox();
+}
 function drawOrdersSub() {
   $("#inboxSub").replaceChildren(...ordersToolbar(ctx).filter(Boolean));
 }
@@ -888,7 +893,7 @@ function renderFinancePane() {
   };
   pane.replaceChildren(renderMoney(h, {
     orders: inbox.orders.filter((o) => !o.test), fin, products, state: finState,
-    stripe: { data: stripeData && stripeData.range === stripeRange() ? stripeData : null, err: stripeErr, busy: stripeBusy },
+    stripe: { data: stripeData && stripeData.range === stripeRange() ? stripeData : null, err: stripeErr, busy: stripeBusy, onDpPaid: saveDpPaid },
     onPeriod: (r) => { finState.range = r; if (!stripeData || stripeData.range !== stripeRange()) loadStripe(false); renderInbox(); },
     onRefresh: () => { loadStripe(true); loadInbox(); },
     onToggle: () => { finState.advanced = !finState.advanced; renderInbox(); },
