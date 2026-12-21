@@ -44,6 +44,18 @@ export function stripeParts(h, { data, err, busy }) {
           ...days.map((d) => h("tr", {}, h("td", { class: "sub" }, longDay(d.date)), h("td", { class: "r" }, kr(d.amount, d.currency)))),
           h("tr", { class: "sum" }, h("td", {}, "Available now"), h("td", { class: "r good" }, kr(P.available, cur))))),
       h("p", { class: "muted tiny" }, "Only Playlist's money, net of Stripe's fees and refunds. Incoming is money Stripe is still holding; each day is when it becomes available." + " Payouts made before doublepeace started selling are already taken off." + (paid ? ` Payouts since then (${kr(-paid, cur)}) can't be told apart by site: if any was Playlist's, take it off “Available now”.` : "") + (SPLIT.truncated ? " Very many payments: only the newest ones are included, so the numbers may be a little off." : ""))));
+    // whose money is whose: the whole Stripe balance, sorted by which site each payment came from (both sites share one Stripe account)
+    const R = (site) => (SPLIT.rows || []).find((x) => x.site === site && x.currency === cur) || { available: 0, pending: 0 };
+    const lines = [["Playlist", "playlist"], ["doublepeace", "doublepeace"], ["Not sorted by site", "other"], ["Payouts taken since doublepeace started", "payout"]].map(([label, site]) => ({ label, site, ...R(site) }));
+    const shown = lines.filter((x) => x.site === "playlist" || x.site === "doublepeace" || x.available || x.pending);
+    const tAv = shown.reduce((t, x) => t + x.available, 0), tPe = shown.reduce((t, x) => t + x.pending, 0);
+    const bAv = D.balance ? sum(D.balance.available, cur) : null, bPe = D.balance ? sum(D.balance.pending, cur) : null;
+    const same = bAv != null && Math.abs(tAv - bAv) < 100 && Math.abs(tPe - bPe) < 100;
+    main.push(h("div", { class: "card sect" }, h("h3", {}, "Whose money is in the Stripe balance"),
+      h("table", { class: "tbl" }, h("thead", {}, h("tr", {}, h("th", {}, "From"), h("th", { class: "r" }, "Ready"), h("th", { class: "r" }, "On its way"), h("th", { class: "r" }, "Total"))),
+        h("tbody", {}, ...shown.map((x) => h("tr", {}, h("td", {}, x.label), h("td", { class: "r" + (x.available < 0 ? " neg" : "") }, kr(x.available, cur)), h("td", { class: "r" + (x.pending < 0 ? " neg" : "") }, kr(x.pending, cur)), h("td", { class: "r" }, kr(x.available + x.pending, cur)))),
+          h("tr", { class: "sum" }, h("td", {}, "Stripe balance"), h("td", { class: "r" }, kr(tAv, cur)), h("td", { class: "r" }, kr(tPe, cur)), h("td", { class: "r" }, kr(tAv + tPe, cur))))),
+      h("p", { class: "muted tiny" }, "Every payment is traced back to the site it came from, after Stripe's fees and refunds. Ready = can be paid out now, on its way = still held by Stripe. Payouts to the bank since doublepeace started selling can't be told apart by site, so they are shown on their own line: take them off whoever received them. " + (same ? "The lines add up to the balance shown in Stripe." : "The lines don't exactly match Stripe's balance right now (Stripe: " + (bAv == null ? "unknown" : kr(bAv, cur) + " ready, " + kr(bPe, cur) + " on its way") + "); press Refresh."))));
   } else main.push(h("div", { class: "card sect" }, h("h3", {}, "When the money arrives"), h("p", { class: "muted tiny" }, "Couldn't sort the Stripe balance by site just now, so no balance is shown (the account also holds doublepeace's money). Press Refresh to try again.")));
   // instant payouts: Stripe lists "instant_available" in the balance only for accounts that may use them
   if (D.instant) {
